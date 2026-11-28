@@ -1,0 +1,28 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer BufferA { float a[]; };
+layout(set = 0, binding = 1) readonly buffer BufferW { float w[]; };
+layout(set = 0, binding = 2) buffer BufferResult { float result[]; };
+layout(push_constant) uniform PushConstants {
+    uint len;
+    float epsilon;
+    float weight_offset;
+} pc;
+shared float shared_mean_sq;
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    if (tid == 0) {
+        precise float sum_sq = 0.0;
+        for (uint i = 0; i < pc.len; i++) {
+            float val = a[i];
+            sum_sq += val * val;
+        }
+        shared_mean_sq = sum_sq / float(pc.len);
+    }
+    barrier();
+    precise float scale = sqrt(shared_mean_sq + pc.epsilon);
+    for (uint i = tid; i < pc.len; i += gl_WorkGroupSize.x) {
+        precise float res = (a[i] * (w[i] + pc.weight_offset)) / scale;
+        result[i] = res;
+    }
+}

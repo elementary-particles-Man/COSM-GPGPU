@@ -1,0 +1,41 @@
+#version 450
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer BufferW { float w[]; };
+layout(set = 0, binding = 1) readonly buffer BufferX { float x[]; };
+layout(set = 0, binding = 2) buffer BufferY { float y[]; };
+
+layout(push_constant) uniform PushConstants {
+    uint m;
+    uint n;
+} pc;
+
+shared float shared_sum[256];
+
+void main() {
+    uint row = gl_WorkGroupID.x;
+    if (row >= pc.m) return;
+    
+    uint tid = gl_LocalInvocationID.x;
+    float sum = 0.0;
+    
+    // Each thread accumulates its part of the row
+    uint row_offset = row * pc.n;
+    for (uint i = tid; i < pc.n; i += gl_WorkGroupSize.x) {
+        sum += w[row_offset + i] * x[i];
+    }
+    
+    shared_sum[tid] = sum;
+    barrier();
+    
+    for (uint s = gl_WorkGroupSize.x / 2; s > 0; s >>= 1) {
+        if (tid < s) {
+            shared_sum[tid] += shared_sum[tid + s];
+        }
+        barrier();
+    }
+    
+    if (tid == 0) {
+        y[row] = shared_sum[0];
+    }
+}

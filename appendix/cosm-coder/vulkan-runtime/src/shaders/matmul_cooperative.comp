@@ -1,0 +1,193 @@
+#version 450
+#extension GL_KHR_cooperative_matrix : enable
+#extension GL_KHR_memory_scope_semantics : enable
+#extension GL_KHR_shader_subgroup_basic : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+const uint TILE_M = 16;
+const uint TILE_N = 16;
+const uint TILE_K = 16;
+
+layout(push_constant) uniform PushConstants {
+    uint m;
+    uint n;
+    uint k;
+    uint block_size;
+    uint scheme;
+    uint scale_format;
+} pcs;
+
+layout(set = 0, binding = 0) readonly buffer ActivationBuffer {
+    float g_a[];
+};
+
+layout(set = 0, binding = 1) readonly buffer WeightBuffer {
+    uint g_b_bytes[];
+};
+
+layout(set = 0, binding = 2) writeonly buffer OutputBuffer {
+    float g_c[];
+};
+
+shared float16_t s_a[16 * 16];
+shared float16_t s_b[16 * 16];
+shared float s_c[16 * 16];
+
+uint get_byte(uint byte_pos) {
+    uint word_idx = byte_pos / 4u;
+    uint byte_offset = byte_pos % 4u;
+    uint word_val = g_b_bytes[word_idx];
+    return (word_val >> (byte_offset * 8u)) & 0xFFu;
+}
+
+float decode_f16(uint h) {
+    uint s = (h >> 15u) & 0x00000001u;
+    uint e = (h >> 10u) & 0x0000001Fu;
+    uint f = h & 0x000003FFu;
+
+    if (e == 0u) {
+        if (f == 0u) {
+            return (s == 1u) ? -0.0 : 0.0;
+        } else {
+            return ((s == 1u) ? -1.0 : 1.0) * ldexp(float(f), -24);
+        }
+    } else if (e == 31u) {
+        if (f == 0u) {
+            return (s == 1u) ? -1.0/0.0 : 1.0/0.0;
+        } else {
+            return 0.0/0.0;
+        }
+    }
+
+    uint sign = s << 31u;
+    uint exponent = (e - 15u + 127u) << 23u;
+    uint fraction = f << 13u;
+    return uintBitsToFloat(sign | exponent | fraction);
+}
+
+void main() {
+    uint workgroup_id = gl_WorkGroupID.x;
+    uint num_tiles_n = (pcs.n + 15u) / 16u;
+    uint tile_row = workgroup_id / num_tiles_n;
+    uint tile_col = workgroup_id % num_tiles_n;
+
+    uint global_row_start = tile_row * 16u;
+    uint global_col_start = tile_col * 16u;
+
+    if (global_row_start >= pcs.m || global_col_start >= pcs.n) {
+        return;
+    }
+
+    uint lane_id = gl_LocalInvocationID.x;
+
+    // Use literal values and float16_t operands to match physical properties:
+    // Scope: 3 (Subgroup), UseA: 0, UseB: 1, UseAccumulator: 2
+    coopmat<float16_t, 3, 16, 16, 0> matA;
+    coopmat<float16_t, 3, 16, 16, 1> matB;
+    coopmat<float, 3, 16, 16, 2> matC = coopmat<float, 3, 16, 16, 2>(0.0);
+
+    uint k_tiles = (pcs.k + 15u) / 16u;
+
+    uint nibble_bytes = pcs.block_size / 2u;
+    uint meta_bytes = (pcs.scale_format == 0u) ? 4u : 2u;
+    uint block_bytes = (pcs.scheme == 1u) ? (nibble_bytes + meta_bytes) : (nibble_bytes + 2u * meta_bytes);
+
+    for (uint kt = 0u; kt < k_tiles; ++kt) {
+        uint global_k_start = kt * 16u;
+
+        // Stage activation A into shared memory s_a as float16_t
+        for (uint i = lane_id; i < 256u; i += 32u) {
+            uint r = i / 16u;
+            uint c = i % 16u;
+            uint gr = global_row_start + r;
+            uint gk = global_k_start + c;
+            if (gr < pcs.m && gk < pcs.k) {
+                s_a[r * 16u + c] = float16_t(g_a[gr * pcs.k + gk]);
+            } else {
+                s_a[r * 16u + c] = float16_t(0.0);
+            }
+        }
+
+        // Stage weight B into shared memory s_b as float16_t
+        for (uint i = lane_id; i < 256u; i += 32u) {
+            uint r = i / 16u;
+            uint c = i % 16u;
+            uint gk = global_k_start + r;
+            uint gn = global_col_start + c;
+
+            if (gk < pcs.k && gn < pcs.n) {
+                uint idx = gk * pcs.n + gn;
+                uint b_idx = idx / pcs.block_size;
+                uint offset = idx % pcs.block_size;
+                uint block_start = b_idx * block_bytes;
+
+                uint nibble_byte_idx = block_start + (offset / 2u);
+                uint nibble_byte = get_byte(nibble_byte_idx);
+                uint nibble = (offset % 2u == 0u) ? (nibble_byte & 0x0Fu) : ((nibble_byte >> 4u) & 0x0Fu);
+
+                uint scale_byte_idx = block_start + nibble_bytes;
+                float scale = 0.0;
+                if (pcs.scale_format == 0u) {
+                    uint b0 = get_byte(scale_byte_idx);
+                    uint b1 = get_byte(scale_byte_idx + 1u);
+                    uint b2 = get_byte(scale_byte_idx + 2u);
+                    uint b3 = get_byte(scale_byte_idx + 3u);
+                    scale = uintBitsToFloat(b0 | (b1 << 8u) | (b2 << 16u) | (b3 << 24u));
+                } else {
+                    uint b0 = get_byte(scale_byte_idx);
+                    uint b1 = get_byte(scale_byte_idx + 1u);
+                    scale = decode_f16(b0 | (b1 << 8u));
+                }
+
+                float w = 0.0;
+                if (pcs.scheme == 1u) {
+                    w = (float(int(nibble)) - 8.0) * scale;
+                } else {
+                    uint offset_byte_idx = scale_byte_idx + meta_bytes;
+                    float offset_val = 0.0;
+                    if (pcs.scale_format == 0u) {
+                        uint b0 = get_byte(offset_byte_idx);
+                        uint b1 = get_byte(offset_byte_idx + 1u);
+                        uint b2 = get_byte(offset_byte_idx + 2u);
+                        uint b3 = get_byte(offset_byte_idx + 3u);
+                        offset_val = uintBitsToFloat(b0 | (b1 << 8u) | (b2 << 16u) | (b3 << 24u));
+                    } else {
+                        uint b0 = get_byte(offset_byte_idx);
+                        uint b1 = get_byte(offset_byte_idx + 1u);
+                        offset_val = decode_f16(b0 | (b1 << 8u));
+                    }
+                    w = float(nibble) * scale + offset_val;
+                }
+                s_b[r * 16u + c] = float16_t(w);
+            } else {
+                s_b[r * 16u + c] = float16_t(0.0);
+            }
+        }
+
+        barrier();
+
+        coopMatLoad(matA, s_a, 0u, 16u, 0);
+        coopMatLoad(matB, s_b, 0u, 16u, 0);
+
+        matC = coopMatMulAdd(matA, matB, matC);
+
+        barrier();
+    }
+
+    coopMatStore(matC, s_c, 0u, 16u, 0);
+
+    barrier();
+
+    // Copy result safely from shared memory to global memory
+    for (uint i = lane_id; i < 256u; i += 32u) {
+        uint r = i / 16u;
+        uint c = i % 16u;
+        uint gr = global_row_start + r;
+        uint gn = global_col_start + c;
+        if (gr < pcs.m && gn < pcs.n) {
+            g_c[gr * pcs.n + gn] = s_c[r * 16u + c];
+        }
+    }
+}

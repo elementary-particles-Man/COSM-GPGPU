@@ -1,0 +1,130 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(push_constant) uniform PushConstants {
+    uint M;
+    uint N;
+    uint K;
+    uint block_size;
+    uint scheme;       // 1 = BlockQ4_0, 2 = BlockQ4_1
+    uint scale_format;  // 0 = Float32, 1 = Float16
+} pcs;
+
+layout(set = 0, binding = 0) readonly buffer InputA {
+    float data[];
+} a;
+
+layout(set = 0, binding = 1) readonly buffer InputB {
+    uint data[];
+} b;
+
+layout(set = 0, binding = 2) writeonly buffer OutputC {
+    float data[];
+} c;
+
+uint get_byte(uint byte_pos) {
+    uint word_idx = byte_pos / 4;
+    uint byte_offset = byte_pos % 4;
+    uint word = b.data[word_idx];
+    return (word >> (byte_offset * 8)) & 0xFFu;
+}
+
+float decode_f16(uint h) {
+    uint s = (h >> 15) & 0x00000001u;
+    uint e = (h >> 10) & 0x0000001Fu;
+    uint f = h & 0x000003FFu;
+
+    if (e == 0) {
+        if (f == 0) {
+            return (s == 1u) ? -0.0 : 0.0;
+        } else {
+            // Subnormal
+            return ((s == 1u) ? -1.0 : 1.0) * ldexp(float(f), -24);
+        }
+    } else if (e == 31u) {
+        if (f == 0) {
+            // Infinity
+            return (s == 1u) ? -1.0/0.0 : 1.0/0.0;
+        } else {
+            // NaN
+            return 0.0/0.0;
+        }
+    }
+
+    uint sign = s << 31;
+    uint exponent = (e - 15u + 127u) << 23;
+    uint fraction = f << 13;
+    return uintBitsToFloat(sign | exponent | fraction);
+}
+
+void main() {
+    uint g_row = gl_GlobalInvocationID.y;
+    uint g_col = gl_GlobalInvocationID.x;
+
+    if (g_row >= pcs.M || g_col >= pcs.N) {
+        return;
+    }
+
+    float sum = 0.0;
+    uint nibble_bytes = pcs.block_size / 2;
+    uint meta_bytes = (pcs.scale_format == 0) ? 4 : 2;
+    uint block_bytes = (pcs.scheme == 1) ? (nibble_bytes + meta_bytes) : (nibble_bytes + 2 * meta_bytes);
+
+    for (uint p = 0; p < pcs.K; p++) {
+        uint idx = p * pcs.N + g_col;
+        uint b_idx = idx / pcs.block_size;
+        uint offset = idx % pcs.block_size;
+        uint block_start = b_idx * block_bytes;
+
+        // Extract nibble
+        uint nibble_byte_idx = block_start + (offset / 2);
+        uint nibble_byte = get_byte(nibble_byte_idx);
+        uint nibble = (offset % 2 == 0) ? (nibble_byte & 0x0Fu) : ((nibble_byte >> 4) & 0x0Fu);
+
+        // Extract scale
+        uint scale_byte_idx = block_start + nibble_bytes;
+        float scale = 0.0;
+        if (pcs.scale_format == 0) {
+            uint b0 = get_byte(scale_byte_idx);
+            uint b1 = get_byte(scale_byte_idx + 1);
+            uint b2 = get_byte(scale_byte_idx + 2);
+            uint b3 = get_byte(scale_byte_idx + 3);
+            uint scale_bits = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+            scale = uintBitsToFloat(scale_bits);
+        } else {
+            uint b0 = get_byte(scale_byte_idx);
+            uint b1 = get_byte(scale_byte_idx + 1);
+            uint scale_bits = b0 | (b1 << 8);
+            scale = decode_f16(scale_bits);
+        }
+
+        // Q4_0 vs Q4_1 weight calculation
+        float w = 0.0;
+        if (pcs.scheme == 1) {
+            w = (float(nibble) - 8.0) * scale;
+        } else {
+            uint offset_byte_idx = scale_byte_idx + meta_bytes;
+            float offset_val = 0.0;
+            if (pcs.scale_format == 0) {
+                uint b0 = get_byte(offset_byte_idx);
+                uint b1 = get_byte(offset_byte_idx + 1);
+                uint b2 = get_byte(offset_byte_idx + 2);
+                uint b3 = get_byte(offset_byte_idx + 3);
+                uint offset_bits = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+                offset_val = uintBitsToFloat(offset_bits);
+            } else {
+                uint b0 = get_byte(offset_byte_idx);
+                uint b1 = get_byte(offset_byte_idx + 1);
+                uint offset_bits = b0 | (b1 << 8);
+                offset_val = decode_f16(offset_bits);
+            }
+            w = float(nibble) * scale + offset_val;
+        }
+
+        uint a_idx = g_row * pcs.K + p;
+        sum += a.data[a_idx] * w;
+    }
+
+    c.data[g_row * pcs.N + g_col] = sum;
+}

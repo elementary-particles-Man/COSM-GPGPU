@@ -1,0 +1,14 @@
+#version 450
+layout(local_size_x = 256) in;
+layout(set = 0, binding = 0) readonly buffer BufferA { float a[]; };
+layout(set = 0, binding = 2) buffer BufferResult { float result[]; };
+layout(push_constant) uniform PushConstants {
+    uint len;
+    float scale;
+} pc;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid < pc.len) {
+        result[gid] = a[gid] * pc.scale;
+    }
+}

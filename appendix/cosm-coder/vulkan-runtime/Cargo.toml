@@ -1,0 +1,16 @@
+[package]
+name = "vulkan-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ash.workspace = true
+gpu-allocator.workspace = true
+bytemuck.workspace = true
+tensor-memory = { path = "../tensor-memory" }
+
+[lints]
+workspace = true
