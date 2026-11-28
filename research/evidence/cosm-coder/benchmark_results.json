@@ -1,0 +1,44 @@
+{
+  "hardware": {
+    "gpu": "07:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Navi 33 [Radeon RX 7600/7600 XT/7600M XT/7600S/7700S / PRO W7600] [1002:7480] (rev c0) (prog-if 00 [VGA controller])",
+    "gfx_target": "amdgcn-amd-amdhsa--gfx1102",
+    "hip_device": "AMD Radeon RX 7600 XT"
+  },
+  "runs": [
+    {
+      "is_warmup": false,
+      "ttft_sec": 9.84152603149414,
+      "total_sec": 43.967610597610474,
+      "decode_ms_per_tok": 268.7093272922546,
+      "decode_tok_sec": 3.7214934445218435,
+      "prefill_tok_sec": 52.02445213898074,
+      "gpu_stats_ttft": {
+        "gpu_util_avg": 39.134020618556704,
+        "gpu_util_max": 100,
+        "vram_peak_bytes": 1462984704,
+        "power_avg_uw": 0.0,
+        "power_max_uw": 0,
+        "sclk_max_hz": 2938000000,
+        "temp_max_mc": 55000
+      },
+      "gpu_stats_total": {
+        "gpu_util_avg": 14.715789473684211,
+        "gpu_util_max": 100,
+        "vram_peak_bytes": 1462976512,
+        "power_avg_uw": 0.0,
+        "power_max_uw": 0,
+        "sclk_max_hz": 2935000000,
+        "temp_max_mc": 56000
+      },
+      "generated_tokens_count": 128,
+      "fallback_count": 0,
+      "commit_sha": "c05cb43"
+    }
+  ],
+  "aggregate": {
+    "ttft_sec_median": 9.84152603149414,
+    "decode_tok_sec_median": 3.7214934445218435,
+    "gpu_util_max_overall": 100,
+    "vram_peak_overall_bytes": 1462976512
+  }
+}
