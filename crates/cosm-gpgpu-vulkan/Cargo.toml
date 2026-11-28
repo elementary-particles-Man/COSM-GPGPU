@@ -1,0 +1,18 @@
+[package]
+name = "cosm-gpgpu-vulkan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["vulkan"]
+vulkan = []
+
+[dependencies]
+ash.workspace = true
+log.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+cosm-gpgpu-core = { path = "../cosm-gpgpu-core" }
