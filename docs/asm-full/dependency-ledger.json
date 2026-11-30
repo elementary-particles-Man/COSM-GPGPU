@@ -1,0 +1,1067 @@
+{
+  "task_id": "COSM-GPGPU-ASM-FULL-001",
+  "baseline": {
+    "head": "d070cd7c35daa6f7d28fecf06f97c1e08d8e4bbd",
+    "tree": "dad68ff40f0ccb490936f5dbabfc572d3a6b5913",
+    "files": 90
+  },
+  "scope_rule": "全実行処理。ツール類も棚卸しし、実行時に到達する処理は分母へ追加。オフライン生成・検証ツールは既存のまま保存し別管理。",
+  "units": [
+    {
+      "id": "A0",
+      "name": "基準・全関数棚卸・抽出",
+      "dependencies": [],
+      "scope": [
+        "全ソース・Cargo依存・外部技術・実機能力"
+      ],
+      "done": "全90件の分類と関数/モノモーフ化/外部呼出し/Shader/実行経路の漏れなし台帳、コンパイラ出力とリンク証跡",
+      "state": "PENDING"
+    },
+    {
+      "id": "A1",
+      "name": "CPU Scalar／Core・Registry",
+      "dependencies": [],
+      "scope": [
+        "core",
+        "tensor-kernels scalar"
+      ],
+      "done": "wrapping、全参照演算、workload contract、registry/chain/quarantine、ABI layout・error parity",
+      "state": "PENDING"
+    },
+    {
+      "id": "A2",
+      "name": "CPU SIMD／Tensor",
+      "dependencies": [
+        "A1:型・oracle契約"
+      ],
+      "scope": [
+        "avx2_fma.rs",
+        "tensor-kernels lib.rs"
+      ],
+      "done": "全演算、layout、Q4_0/1、FP16/32、tail/overflow、選択経路、AVX2/FMA/AVX512 capability",
+      "state": "PENDING"
+    },
+    {
+      "id": "A3",
+      "name": "GPU SPIR-V Assembly",
+      "dependencies": [],
+      "scope": [
+        "assets/shaders",
+        "vulkan-runtime/src/shaders"
+      ],
+      "done": "全Shaderの原本逆アセンブル・再実装、SPIR-V validation、実機出力と転送証跡",
+      "state": "PENDING"
+    },
+    {
+      "id": "A4",
+      "name": "Hosted Vulkan実行基盤",
+      "dependencies": [
+        "A1:ABI",
+        "A3:shader contract"
+      ],
+      "scope": [
+        "canonical vulkan",
+        "CODER runtime"
+      ],
+      "done": "loader/probe/device/descriptor/pipeline/arena/queue/fence、全エラー・Quarantine・Device lost、resident",
+      "state": "PENDING"
+    },
+    {
+      "id": "A5",
+      "name": "KAIRO／AEGIS／Packet",
+      "dependencies": [
+        "A1:ABI",
+        "A3:shader contract"
+      ],
+      "scope": [
+        "kairo-core",
+        "kairo-net",
+        "kairo-sec"
+      ],
+      "done": "全packet descriptor、batch、rule table、journal、classification、GPU結果非権威、CPU enforcement・oracle",
+      "state": "PENDING"
+    },
+    {
+      "id": "A6",
+      "name": "Native BAREMETAL GPU",
+      "dependencies": [
+        "A1:ABI",
+        "A3:shader contract"
+      ],
+      "scope": [
+        "V3正本",
+        "実GPU仕様・firmware・PCI/MMIO/DMA/IOMMU"
+      ],
+      "done": "UEFI/Kernel Loading/Kernel Initialization/COSM-BOX/通常稼働の実機接続、所有移譲・DMA revoke・reset",
+      "state": "PENDING"
+    },
+    {
+      "id": "A7",
+      "name": "統合・独立受入",
+      "dependencies": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "scope": [
+        "全経路"
+      ],
+      "done": "既存全試験＋negative＋実機、両率100%（GPU適格分母）、独立受入、退避復旧",
+      "state": "PENDING"
+    }
+  ],
+  "files": [
+    {
+      "path": ".gitignore",
+      "blob_sha": "4fcb72255c9cb4e44fda99aa0e28d99ed17d4fb4",
+      "bytes": 15,
+      "category": "build-config",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "COSM-GPGPU-FULL-SOURCE.md",
+      "blob_sha": "11d3a0583d319020ef4db1d6704f6daaa17c5235",
+      "bytes": 803022,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "Cargo.lock",
+      "blob_sha": "5b3a82a2e14a797543c3e53b130df0aaa294a31a",
+      "bytes": 5812,
+      "category": "build-config",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "Cargo.toml",
+      "blob_sha": "95c47fc03c1b4c32b07ba5a94e8779bc8a09810a",
+      "bytes": 358,
+      "category": "build-config",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "README.md",
+      "blob_sha": "38ae111d23bda9fc334d3f5a48d0a9ba78440f91",
+      "bytes": 526,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "RESEARCH_INDEX.md",
+      "blob_sha": "e00c263ea3a57e1dba58afb1460d1e1d5ae1ef71",
+      "bytes": 7644,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/Cargo.toml",
+      "blob_sha": "61d1b9b3814dc496d172b1c301e14706789cba29",
+      "bytes": 456,
+      "category": "build-config",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/src/avx2_fma.rs",
+      "blob_sha": "989da9229b8d4b9b61a776d3c6716957831bdeb9",
+      "bytes": 29138,
+      "category": "runtime",
+      "workstream": "A2",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/src/lib.rs",
+      "blob_sha": "f7af82fac4330c04bacc5e2c6c9736d31ada9500",
+      "bytes": 114367,
+      "category": "runtime",
+      "workstream": "A2",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/src/vulkan_cooperative_matrix.rs",
+      "blob_sha": "6f4b2713a17404a282da641b74f25c51d31e455e",
+      "bytes": 10196,
+      "category": "runtime",
+      "workstream": "A2",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/src/vulkan_portable.rs",
+      "blob_sha": "067cbfd17822f09088ed495d23d4bab7d8039fd3",
+      "bytes": 8245,
+      "category": "runtime",
+      "workstream": "A2",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/src/vulkan_subgroup.rs",
+      "blob_sha": "715a10abfa4091129aba004d00e347a211d5feb1",
+      "bytes": 4448,
+      "category": "runtime",
+      "workstream": "A2",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/tests/layout_planner.rs",
+      "blob_sha": "b5a40b6937a7c0a3c94e8e16b48d1e7af2ed42b3",
+      "bytes": 34498,
+      "category": "verification",
+      "workstream": "A7",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/tests/optimized_kernels.rs",
+      "blob_sha": "15834cfdf3a86f68c68f271e22cab248e3f3d3c5",
+      "bytes": 83861,
+      "category": "verification",
+      "workstream": "A7",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "appendix/cosm-coder/tensor-kernels/tests/reference_kernels.rs",
+      "blob_sha": "b11e1e4d40bbd13e964c130062f996f9993a7b92",
+      "bytes": 40867,
+      "category": "verification",
+      "workstream": "A7",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/Cargo.toml",
+      "blob_sha": "37e9f5bda05b7eabbaae64a40adf0bdef5d2bacf",
+      "bytes": 330,
+      "category": "build-config",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/build.rs",
+      "blob_sha": "361c46947588e6e1e2de62f64336b941fb38efbd",
+      "bytes": 4630,
+      "category": "build-tooling",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/async_backend.rs",
+      "blob_sha": "5dc7f76cb2f82b3f0ae9d652e2efd8afe0e3f9e5",
+      "bytes": 6789,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/async_compute.rs",
+      "blob_sha": "b8575f62e941d55b240c34cea4b62d6aa3e91cf2",
+      "bytes": 30885,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/cooperative_matrix_compute.rs",
+      "blob_sha": "2694040954608d3ce85272306449e2944e8760aa",
+      "bytes": 2967,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/lib.rs",
+      "blob_sha": "e720ec78cc981a53200c781b519994ebbf6f5e36",
+      "bytes": 31057,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/portable_compute.rs",
+      "blob_sha": "5b790424757bc508766c5ef9476f4c212fbe6175",
+      "bytes": 86033,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/add.comp",
+      "blob_sha": "25899cc7d28f3390179b24064fce7051f5c19f94",
+      "bytes": 439,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/dot.comp",
+      "blob_sha": "9ac4948bd87b700ecb7d6c90f14b6a1a82c1ce10",
+      "bytes": 943,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/matmul_cooperative.comp",
+      "blob_sha": "5f3df45cc6da1d02c1e272ec6e8bdaa2f2595c63",
+      "bytes": 6424,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/matmul_portable.comp",
+      "blob_sha": "a239f73f32076627b67f1b1645e5e7a9a471e459",
+      "bytes": 4052,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/matmul_subgroup.comp",
+      "blob_sha": "848319b57fc989b2c3f1e3a93d624fd00149a9d8",
+      "bytes": 4628,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/matvec.comp",
+      "blob_sha": "a34c7de22262861233bf10417aca273ac670297e",
+      "bytes": 977,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/mul.comp",
+      "blob_sha": "55aed0473f9d0bc20df8503c4706e8105d298727",
+      "bytes": 439,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/rmsnorm.comp",
+      "blob_sha": "4b4f0140fcc48457fe611466c629487c9563144e",
+      "bytes": 915,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-coder/vulkan-runtime/src/shaders/scale.comp",
+      "blob_sha": "cdefd32123d2cea6114bc32da92a4ba8caa95b55",
+      "bytes": 393,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-core/src/aegis.rs",
+      "blob_sha": "03bd305d9e3da9b06ba3acbdd5b244d489ebbbd0",
+      "bytes": 2256,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-core/src/aegis_accel.rs",
+      "blob_sha": "a242e04d3baa11d847959a0a220e77cf11d82eb6",
+      "bytes": 2201,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-core/src/gpgpu_abi.rs",
+      "blob_sha": "20484f7bb162a56cdac025bf616b277bd6d266ca",
+      "bytes": 4727,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-core/src/packet_core.rs",
+      "blob_sha": "61b075b9b13d2c01a15d75c96daffb1d89b524b8",
+      "bytes": 1888,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-core/src/packet_descriptor.rs",
+      "blob_sha": "c374f50272824af428391ead2450522f5f8eee74",
+      "bytes": 9265,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-core/src/pre_driver_intake_batch.rs",
+      "blob_sha": "2c7658ef8c74e452fd1343e97d86f323b8a1ef5d",
+      "bytes": 6256,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-net/src/accel_vulkan.rs",
+      "blob_sha": "234bacf89633c76548d3e1cd0d4960db557cd852",
+      "bytes": 24463,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-net/src/aegis_vulkan.rs",
+      "blob_sha": "264713950dbdc4b91b0f60460624552142b2500f",
+      "bytes": 39058,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-net/src/batch_dispatch_journal.rs",
+      "blob_sha": "6591d8842d556aa0f0d172b16be2e2677a3222cd",
+      "bytes": 26502,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-net/src/nic_boundary_batch.rs",
+      "blob_sha": "3352c858ed4a142c1a1106abaa5dc20072ff0fa0",
+      "bytes": 6879,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-net/src/pre_driver_batch_export.rs",
+      "blob_sha": "43dc598210428b43ee7bd689b245dfaf255b9713",
+      "bytes": 6118,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-sec/src/aegis_fixture_matrix.rs",
+      "blob_sha": "d4b3820dde4cffedd156a2e25ca7405397104b42",
+      "bytes": 1349,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-sec/src/vulkan_gpu.rs",
+      "blob_sha": "a1f517ba1378934697f6d1a015898d0f2d34e923",
+      "bytes": 4826,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "appendix/cosm-kairo/kairo-sec/src/vulkan_rule_table.rs",
+      "blob_sha": "444ac91048c9b3e35c6960d236b83b636a97127a",
+      "bytes": 2013,
+      "category": "runtime",
+      "workstream": "A5",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "assets/shaders/increment_u32.comp",
+      "blob_sha": "545931828147b44f4218d66e978e4e43f7552a75",
+      "bytes": 249,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "assets/shaders/increment_u32.spv",
+      "blob_sha": "e975099023b3ab701258337895b3e4d5c275d7e2",
+      "bytes": 824,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "crates/cosm-gpgpu-core/Cargo.toml",
+      "blob_sha": "288842f3fdbc415ba2f972fda39508eb8261c874",
+      "bytes": 149,
+      "category": "build-config",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "crates/cosm-gpgpu-core/src/lib.rs",
+      "blob_sha": "1a4f893d3aa5a054d40966c2db22b65a249a529a",
+      "bytes": 4399,
+      "category": "runtime",
+      "workstream": "A1",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "crates/cosm-gpgpu-vulkan/Cargo.toml",
+      "blob_sha": "f35beca5c4a1491efb75d1d7498dc3f3d8e00ff7",
+      "bytes": 369,
+      "category": "build-config",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "crates/cosm-gpgpu-vulkan/src/backend_resolver.rs",
+      "blob_sha": "872d0f9eebdd21652070892790efe5a2fdca244c",
+      "bytes": 7706,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "crates/cosm-gpgpu-vulkan/src/host_runtime.rs",
+      "blob_sha": "2eea1f49f7cdcfff79c163ee0a377c945d9df069",
+      "bytes": 51444,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "crates/cosm-gpgpu-vulkan/src/kernel_boundary.rs",
+      "blob_sha": "b451f18fb8e8697867147fe20355799460db9f62",
+      "bytes": 2251,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "crates/cosm-gpgpu-vulkan/src/lib.rs",
+      "blob_sha": "b587576986b2b436da7b5b1bb48055ed2af153fd",
+      "bytes": 70418,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "crates/cosm-gpgpu-vulkan/src/main.rs",
+      "blob_sha": "c47cd99f1a73d31b8bd8f33d5e98df7198b59bc9",
+      "bytes": 94,
+      "category": "runtime",
+      "workstream": "A4",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "crates/cosm-gpgpu-vulkan/src/shader.spv",
+      "blob_sha": "e975099023b3ab701258337895b3e4d5c275d7e2",
+      "bytes": 824,
+      "category": "gpu-executable",
+      "workstream": "A3",
+      "coverage": "PENDING_SYMBOL_ENUMERATION",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "UNASSESSED"
+    },
+    {
+      "path": "docs/CONSOLIDATION_PROVENANCE.md",
+      "blob_sha": "da09207965d444fbe87e4e2cb6eea8881040402d",
+      "bytes": 1229,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "docs/SOURCE_PROVENANCE.md",
+      "blob_sha": "01ff56cc3ee09d53079579b65fe734327a5f461b",
+      "bytes": 806,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/authoritative-specifications/SHA256SUMS.txt",
+      "blob_sha": "bab40165984581f28edb5a660e3a73b0ce7e2e2e",
+      "bytes": 331,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/authoritative-specifications/【V3】TUFF-OS-BAREMETAL開発ロードマップ.md",
+      "blob_sha": "468b8528a42acc7b5bf2736ffdd596e57831c641",
+      "bytes": 20727,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/authoritative-specifications/【V3】TUFF-OS総合基本設計書.md",
+      "blob_sha": "44ab2d6ab1aa93f0b7a2dab38b3e9e6ca5106ba8",
+      "bytes": 27834,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/authoritative-specifications/【V3】TUFF-OS総合詳細設計書.md",
+      "blob_sha": "ff8d3f2c1701ab4e3449b25915fc7c1d89e7cd41",
+      "bytes": 45249,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/evidence/cosm-baremetal/COSM-BAREMETAL-FULL-SPEC-IMPLEMENTATION-04.wrap-evidence.md",
+      "blob_sha": "e14ac515b38c758f0d797732238faa8a9efe2688",
+      "bytes": 915,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/evidence/cosm-coder/benchmark_results.json",
+      "blob_sha": "ea7f3381cbae41fa2921bab79bb2181501a492ae",
+      "bytes": 1405,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/external/COSM-GPGPU-CSE-INTEGRATED-OPTIMIZATION-2026-11-29.2.meta.md",
+      "blob_sha": "28759c58e3d2d890197d30c7653c38ed07c8e894",
+      "bytes": 721,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/AGENTS.md",
+      "blob_sha": "4b9d55ab04e89120a846f12501f6004fc4ef3813",
+      "bytes": 25175,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/SKILLS.md",
+      "blob_sha": "e63e581fcb2115e304accba59f71ce0ad876c1c0",
+      "bytes": 15391,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/ledgers/upstream-138-hypotheses-full.md",
+      "blob_sha": "2c20c65496545f40dc8a278e9eb4aa99bf65d183",
+      "bytes": 40765,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/ledgers/upstream-138-hypotheses-playbook.md",
+      "blob_sha": "f8ac28aa6a1f81f1985adf7957503b5640b8e908",
+      "bytes": 7521,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/OpenRsi.md",
+      "blob_sha": "02f13f8c78d131119cf1eb88c3c2fee72c9e6bd4",
+      "bytes": 13224,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/claude-memory-bridge.md",
+      "blob_sha": "34e5a73a4a6263b1a5baf9481c18ae0e4d5e6475",
+      "bytes": 8396,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/cooperative-failure-models.md",
+      "blob_sha": "350222a688dff1254ca36d55c328b066441fd24e",
+      "bytes": 1813,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/development-protocol.md",
+      "blob_sha": "60b40e640878018e16d3ded4fb28c45e621f6c8d",
+      "bytes": 899,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/llm.asm.md",
+      "blob_sha": "aef47dc9fcbc9da248ad0dee1cd11976facbd112",
+      "bytes": 16086,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/machine-code-llm-battle.md",
+      "blob_sha": "26c9f38604c989cd3495da9e506a8b4e3dd8c1a1",
+      "bytes": 3628,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/omp-statecompact.md",
+      "blob_sha": "1397eebf19e4cf09cc0265a39a5fe20ace13e679",
+      "bytes": 6509,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/registries/technology-registry.md",
+      "blob_sha": "297e57c16fe07bd55cff03dc5ca540ffdc46e06c",
+      "bytes": 3179,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-deterministic-execution/SKILL.md",
+      "blob_sha": "486fb55061d55b40dd843c69d5370644d94a68cb",
+      "bytes": 1014,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-development-refinement/SKILL.md",
+      "blob_sha": "23cb4b95b6c958d0f2492524a4407f8e110e14d5",
+      "bytes": 995,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-evidence-verification/SKILL.md",
+      "blob_sha": "bc7bfaa26282946f521006dfc201b2be7fa677f7",
+      "bytes": 1008,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-experiment-integrity/SKILL.md",
+      "blob_sha": "126fc970dc0dbcc36dc471b28b64ebeb0f9c4012",
+      "bytes": 1010,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-independent-acceptance/SKILL.md",
+      "blob_sha": "48c28508ae6b68e30933a2ece2f9c0c9ec272011",
+      "bytes": 1020,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-memory-and-provenance/SKILL.md",
+      "blob_sha": "c74e7540cae55a8f02246c2435555b3b671f6cfa",
+      "bytes": 1027,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-optimization-ledger/SKILL.md",
+      "blob_sha": "25236c1bfd5585573b94a61400d5d28a4caf51a1",
+      "bytes": 1005,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-physical-resource-analysis/SKILL.md",
+      "blob_sha": "4f4ea5c49a540b9437bddf04960168d227b1647e",
+      "bytes": 1040,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-relay-collaboration/SKILL.md",
+      "blob_sha": "fa3b7ff27dfe5c2f87a2cff13b5961dcda7b75fe",
+      "bytes": 1006,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "research/shared-knowledge/skills/cosm-rust-performance/SKILL.md",
+      "blob_sha": "060908dc416930225b1da1c1139754b74e01f239",
+      "bytes": 1068,
+      "category": "preserve-reference",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "tools/build_research_index.py",
+      "blob_sha": "ac7bad747a3071997000ed586236a208e92e5029",
+      "bytes": 1645,
+      "category": "build-tooling",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "tools/export_source.py",
+      "blob_sha": "2184e40e5bab5b477fdb15632dcd74b1107058fa",
+      "bytes": 2314,
+      "category": "build-tooling",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    },
+    {
+      "path": "tools/generate_integrated_corpus.py",
+      "blob_sha": "b0f78e33a69e854f2f60b308d82a01031e664c76",
+      "bytes": 8062,
+      "category": "build-tooling",
+      "workstream": "A0",
+      "coverage": "PRESERVE",
+      "asm_acceptance": "NOT_RUN",
+      "gpu_eligibility": "NOT_RUNTIME"
+    }
+  ],
+  "dependency_register": [
+    {
+      "id": "D01",
+      "scope": "Canonical",
+      "requires": "ash 0.37 / Vulkan loader, std/alloc, parking_lot/tokio等 Cargo.lock の実使用とリンク実体",
+      "state": "PENDING_LINK_AUDIT"
+    },
+    {
+      "id": "D02",
+      "scope": "CODER Appendix",
+      "requires": "tensor-memory, cpu-dispatch, hip-runtime, gpu-allocator, bytemuck, serde, sha2, shader compiler; upstream commit/lock復元",
+      "state": "PENDING_UPSTREAM_RESOLUTION"
+    },
+    {
+      "id": "D03",
+      "scope": "KAIRO Appendix",
+      "requires": "kairo-core/net/sec, source provenance upstream crate graph, shader/rule table and fixtures",
+      "state": "PENDING_UPSTREAM_RESOLUTION"
+    },
+    {
+      "id": "D04",
+      "scope": "Native",
+      "requires": "実機PCI ID、GPU ISA・queue/MMIO/firmware/IOMMU仕様、V3 BootInfo/Authority、UEFI/Kernel handoff",
+      "state": "PENDING_DEVICE_INVENTORY"
+    },
+    {
+      "id": "D05",
+      "scope": "Compiler extraction",
+      "requires": "cargo-asm/cargo-show-asm, rustc/LLVM/MIR/link-map, objdump, spirv-as/dis/val",
+      "state": "PARTIAL_README_AND_HOST_ASSEMBLER"
+    }
+  ],
+  "metrics": {
+    "asm": {
+      "numerator": "accepted ASM implementations reached by actual production path",
+      "denominator": "all baseline and required newly completed runtime semantic units; freeze after A0, retain additions and rationale",
+      "value": null
+    },
+    "gpu": {
+      "numerator": "accepted GPU-resident eligible units reached on real GPU",
+      "denominator": "all GPU-eligible semantic units including eligible not yet implemented; each exclusion reason/authority/physical evidence",
+      "value": null
+    }
+  },
+  "initial_candidate": {
+    "symbol": "cosm_asm_increment_u32",
+    "source": "crates/cosm-gpgpu-core/src/lib.rs::increment_u32_scalar",
+    "state": "HOST_C_ORACLE_PASS_NOT_RUST_PARITY_NOT_INTEGRATED"
+  }
+}

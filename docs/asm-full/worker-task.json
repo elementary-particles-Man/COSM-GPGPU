@@ -1,0 +1,162 @@
+{
+  "task_id": "COSM-GPGPU-ASM-FULL-001",
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "priority": "P0",
+  "repository": "elementary-particles-Man/COSM-GPGPU",
+  "baseline_branch": "main",
+  "baseline_commit": "d070cd7c35daa6f7d28fecf06f97c1e08d8e4bbd",
+  "baseline_tree": "dad68ff40f0ccb490936f5dbabfc572d3a6b5913",
+  "baseline_files": 90,
+  "working_branch": "asm/full-001",
+  "objective": "COSM-GPGPU全面ASM実装を正式目標とし、全実行処理をCPU x86-64 ASMまたはSPIR-V Assembly/対象GPU ISAへ実装。GPGPU適格全処理を移管。POST後UEFIから通常稼働までNative/Hosted共通演算基盤を完成。Rust版・全試験・正本・研究・Evidence保存。",
+  "specifications": [
+    "docs/asm-full/DESIGN.md",
+    "docs/asm-full/dependency-ledger.json",
+    "docs/asm-full/ROADMAP.md",
+    "research/shared-knowledge/AGENTS.md",
+    "research/shared-knowledge/SKILLS.md",
+    "research/shared-knowledge/ledgers/upstream-138-hypotheses-full.md",
+    "research/authoritative-specifications/SHA256SUMS.txt"
+  ],
+  "allowed_scope": "専用ブランチと既存許可済み作業環境の実装・試験・依存調査・commit。正本は参照し変更しない。Rust欠落を既存契約で補完しASMへ接続。main merge/本番反映/認証変更/新規有償支出禁止。",
+  "workstreams": [
+    {
+      "id": "A0",
+      "name": "基準・全関数棚卸・抽出",
+      "dependencies": [],
+      "scope": [
+        "全ソース・Cargo依存・外部技術・実機能力"
+      ],
+      "done_condition": "全90件の分類と関数/モノモーフ化/外部呼出し/Shader/実行経路の漏れなし台帳、コンパイラ出力とリンク証跡"
+    },
+    {
+      "id": "A1",
+      "name": "CPU Scalar／Core・Registry",
+      "dependencies": [],
+      "scope": [
+        "core",
+        "tensor-kernels scalar"
+      ],
+      "done_condition": "wrapping、全参照演算、workload contract、registry/chain/quarantine、ABI layout・error parity"
+    },
+    {
+      "id": "A2",
+      "name": "CPU SIMD／Tensor",
+      "dependencies": [
+        "A1:型・oracle契約"
+      ],
+      "scope": [
+        "avx2_fma.rs",
+        "tensor-kernels lib.rs"
+      ],
+      "done_condition": "全演算、layout、Q4_0/1、FP16/32、tail/overflow、選択経路、AVX2/FMA/AVX512 capability"
+    },
+    {
+      "id": "A3",
+      "name": "GPU SPIR-V Assembly",
+      "dependencies": [],
+      "scope": [
+        "assets/shaders",
+        "vulkan-runtime/src/shaders"
+      ],
+      "done_condition": "全Shaderの原本逆アセンブル・再実装、SPIR-V validation、実機出力と転送証跡"
+    },
+    {
+      "id": "A4",
+      "name": "Hosted Vulkan実行基盤",
+      "dependencies": [
+        "A1:ABI",
+        "A3:shader contract"
+      ],
+      "scope": [
+        "canonical vulkan",
+        "CODER runtime"
+      ],
+      "done_condition": "loader/probe/device/descriptor/pipeline/arena/queue/fence、全エラー・Quarantine・Device lost、resident"
+    },
+    {
+      "id": "A5",
+      "name": "KAIRO／AEGIS／Packet",
+      "dependencies": [
+        "A1:ABI",
+        "A3:shader contract"
+      ],
+      "scope": [
+        "kairo-core",
+        "kairo-net",
+        "kairo-sec"
+      ],
+      "done_condition": "全packet descriptor、batch、rule table、journal、classification、GPU結果非権威、CPU enforcement・oracle"
+    },
+    {
+      "id": "A6",
+      "name": "Native BAREMETAL GPU",
+      "dependencies": [
+        "A1:ABI",
+        "A3:shader contract"
+      ],
+      "scope": [
+        "V3正本",
+        "実GPU仕様・firmware・PCI/MMIO/DMA/IOMMU"
+      ],
+      "done_condition": "UEFI/Kernel Loading/Kernel Initialization/COSM-BOX/通常稼働の実機接続、所有移譲・DMA revoke・reset"
+    },
+    {
+      "id": "A7",
+      "name": "統合・独立受入",
+      "dependencies": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "scope": [
+        "全経路"
+      ],
+      "done_condition": "既存全試験＋negative＋実機、両率100%（GPU適格分母）、独立受入、退避復旧"
+    }
+  ],
+  "initial_action": "既存checkpoint・Remote branch・ツール/実機能力を確認。A0全関数・shader・依存台帳展開、cargo-asm/cargo-show-asm/Rust LLVM IR/MIR/linked disasm取得、llm.asm原典調査。同時にA1候補をRust ABI経由のproduction pathで比較し、A3 shader assembly、A5独立演算、A6 Native仕様の独立着手を止めない。",
+  "done_condition": "全A0-A7受入成立。ASM全処理100%かつGPU適格全処理100%を実行証拠で立証。独立受入を自己承認しない。",
+  "validation": [
+    "output parity",
+    "determinism",
+    "runtime",
+    "retired instructions",
+    "memory",
+    "transfer bytes",
+    "cache",
+    "GPU residency",
+    "dispatch overhead",
+    "CPU occupancy",
+    "power/energy",
+    "recovery",
+    "all existing tests unchanged"
+  ],
+  "budget": {
+    "first_checkpoint_minutes": 30,
+    "external_new_spend": 0,
+    "same_failure_retry_limit": 2,
+    "no_progress_cycles": 3,
+    "inherit_harness_limits": true
+  },
+  "report": {
+    "required": [
+      "WORK_ID",
+      "STATUS",
+      "branch HEAD",
+      "changed files",
+      "actual commands and exit codes",
+      "baseline and candidate hashes",
+      "raw evidence",
+      "unit IDs & coverage denominators",
+      "blocked scope",
+      "stop_reason",
+      "next_safe_action"
+    ],
+    "no_fake_pass": true
+  },
+  "next_action": "実装・実測開始。初回checkpoint後も既存監督・Relayの許可済み継続手順に従う。"
+}
