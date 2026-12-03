@@ -1,0 +1,3039 @@
+{
+  "source_repository": "elementary-particles-Man/COSM-CSE-Mail",
+  "source_ref": "main",
+  "source_commit": "b460347aa4623f129498754c665459f44e232e83",
+  "source_tree": "a8f85b25a269dd313fdf3e64f6549d202a85e1c9",
+  "import_path": "appendix/cosm-cse-mail",
+  "import_method": "git submodule pinned commit",
+  "file_count": 503,
+  "total_bytes": 8940408,
+  "files": [
+    {
+      "path": ".github/workflows/vbs-enclave-formal-build.yml",
+      "mode": "100644",
+      "sha": "4c2b51dc6e82de37976c8203f365097bc1849256",
+      "size": 6254
+    },
+    {
+      "path": ".github/workflows/vbs-enclave.yml",
+      "mode": "100644",
+      "sha": "ebbea516f78dbf04ff52792afc6b5a6cd763c544",
+      "size": 3979
+    },
+    {
+      "path": ".gitignore",
+      "mode": "100644",
+      "sha": "747cc2168e8e76a76c58c7e9ecccce3593d5f645",
+      "size": 44
+    },
+    {
+      "path": "AGENTS.md",
+      "mode": "100644",
+      "sha": "2211c0ba4d5fb3f309dd594c716d0b89660f6517",
+      "size": 5396
+    },
+    {
+      "path": "CSE-Mail_保護実行メモリダンプ耐性_詳細設計書_Rev1_2026-11-17.md",
+      "mode": "100755",
+      "sha": "f5493c6be087c6fdb1fcc3d030bc2080d70ff88b",
+      "size": 44672
+    },
+    {
+      "path": "CURRENT_HANDOFF_20261116.md",
+      "mode": "100644",
+      "sha": "fc337eb8227d5a159bc1a36405ec0bf95146a714",
+      "size": 6600
+    },
+    {
+      "path": "Cargo.lock",
+      "mode": "100755",
+      "sha": "037a99c9382d37cafd3c419281419ec289572ae4",
+      "size": 53720
+    },
+    {
+      "path": "Cargo.toml",
+      "mode": "100755",
+      "sha": "b85fc08710cf2dfbafc78e5d2e681f8775f870b0",
+      "size": 1540
+    },
+    {
+      "path": "Install.bat",
+      "mode": "100755",
+      "sha": "204d72c3ae7ac698958b5e8d990c09c6069c4106",
+      "size": 104
+    },
+    {
+      "path": "KAIRO-APP/clear-mini/src/cse_log.rs",
+      "mode": "100755",
+      "sha": "befc5a40fa22752077969fecb9e385b2e244fa64",
+      "size": 1138
+    },
+    {
+      "path": "KAIRO-APP/clear-mini/src/witness.rs",
+      "mode": "100755",
+      "sha": "f05e2acc0762b9d3c6aabbc6988d744655026e19",
+      "size": 2060
+    },
+    {
+      "path": "LICENSE.md",
+      "mode": "100644",
+      "sha": "f6ee06cb7b0bc5c7ec6bbc4b87a8f327a9934dd4",
+      "size": 12912
+    },
+    {
+      "path": "PROTECTED_EXECUTION_BACKEND_SPEC.md",
+      "mode": "100644",
+      "sha": "93ba6da647aa8fe506774d43cfb6a3eefc978887",
+      "size": 14902
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "sha": "348d1c3ba177ba01af7652c1df02e28ab972923b",
+      "size": 47743
+    },
+    {
+      "path": "TROUBLESHOOTING_GUIDE.md",
+      "mode": "100644",
+      "sha": "c4fa511db0ba2a73768fb6907cc63eafcb5f13c1",
+      "size": 5314
+    },
+    {
+      "path": "TUFF-CSE-Mail_重要情報隔離暗号化_基本設計書_Rev1.md",
+      "mode": "100755",
+      "sha": "2b6e8a9237999bde9da4b881e4b03f7d5a63fee0",
+      "size": 49264
+    },
+    {
+      "path": "Trush/cse_container.rs",
+      "mode": "100644",
+      "sha": "37bcbafecc3b6d61cd590a6bf655f70ee3838d40",
+      "size": 8474
+    },
+    {
+      "path": "USER_MANUAL.md",
+      "mode": "100644",
+      "sha": "478415942b99b7c82f0193c5d8f979aa85f5cd05",
+      "size": 3409
+    },
+    {
+      "path": "Uninstall.bat",
+      "mode": "100755",
+      "sha": "a186ffff0a86e57f87bc5d084803544d3c197768",
+      "size": 106
+    },
+    {
+      "path": "Uninstall.sh",
+      "mode": "100755",
+      "sha": "f56d45b03275f3efb0d6d83c94be3ba3bb207489",
+      "size": 65
+    },
+    {
+      "path": "ans.json",
+      "mode": "100755",
+      "sha": "dbead7ec3f604612c29bf918ed12228be91698ef",
+      "size": 6201
+    },
+    {
+      "path": "audit-001.json",
+      "mode": "100644",
+      "sha": "a31aa0867be9bbc2f590513f249450bd06f1abd9",
+      "size": 27932
+    },
+    {
+      "path": "crates/cse-secret-region/Cargo.toml",
+      "mode": "100644",
+      "sha": "dfe71d9b3e019e1c05872c18aabc9cd9c719c658",
+      "size": 288
+    },
+    {
+      "path": "crates/cse-secret-region/examples/vbs_runtime_self_test.rs",
+      "mode": "100644",
+      "sha": "240cd62954c228e207a9ba9ec6971db662f33e26",
+      "size": 4065
+    },
+    {
+      "path": "crates/cse-secret-region/src/aead.rs",
+      "mode": "100644",
+      "sha": "099a5fdcbe3c36cb4330402ee5a33f6da944bbe7",
+      "size": 4442
+    },
+    {
+      "path": "crates/cse-secret-region/src/banks.rs",
+      "mode": "100644",
+      "sha": "e542d6efb5b51b7dec1cee1ad7073d9fe2e4c83c",
+      "size": 15511
+    },
+    {
+      "path": "crates/cse-secret-region/src/key_hierarchy.rs",
+      "mode": "100644",
+      "sha": "82c1e2f71e9a54b4630a3e5c3195eee4f68efcb5",
+      "size": 16775
+    },
+    {
+      "path": "crates/cse-secret-region/src/lib.rs",
+      "mode": "100644",
+      "sha": "5894d104f3e5dec317b0192f886a0c7e3fe3db92",
+      "size": 10528
+    },
+    {
+      "path": "crates/cse-secret-region/src/policy.rs",
+      "mode": "100644",
+      "sha": "ad4d48a684a9a84446d00e35e5a90440757c6556",
+      "size": 1748
+    },
+    {
+      "path": "crates/cse-secret-region/src/region.rs",
+      "mode": "100644",
+      "sha": "d31cd1f163a497565e167d897bbd0db3fd39958e",
+      "size": 18345
+    },
+    {
+      "path": "crates/cse-secret-region/src/rotation.rs",
+      "mode": "100644",
+      "sha": "90f33fd3ca2388addfa53120a4542497b68731b6",
+      "size": 24431
+    },
+    {
+      "path": "crates/tuff-cse-core/Cargo.toml",
+      "mode": "100755",
+      "sha": "9580dddef9025c305c395af10b183f7abd299fe0",
+      "size": 3101
+    },
+    {
+      "path": "crates/tuff-cse-core/benches/allocation.rs",
+      "mode": "100644",
+      "sha": "477fbd68aea473ad6fc9abaa537506f65efe0dbd",
+      "size": 13283
+    },
+    {
+      "path": "crates/tuff-cse-core/benches/memory_measurement_039.rs",
+      "mode": "100755",
+      "sha": "235a36845b38f1c1d57c30b901445e21297190f5",
+      "size": 13218
+    },
+    {
+      "path": "crates/tuff-cse-core/benches/p2_01.rs",
+      "mode": "100755",
+      "sha": "64b04bf50a47a92a92a1d7a877f176cdfaa898db",
+      "size": 14425
+    },
+    {
+      "path": "crates/tuff-cse-core/benches/p2_01b_latency.rs",
+      "mode": "100755",
+      "sha": "b9a3d490a2ef9cca94cc20daa140acd25c11a315",
+      "size": 26329
+    },
+    {
+      "path": "crates/tuff-cse-core/examples/stack_probe_040.rs",
+      "mode": "100644",
+      "sha": "8144dbd2d8539b9fdad86caf34f3496e257c4b58",
+      "size": 5495
+    },
+    {
+      "path": "crates/tuff-cse-core/get_romulus.rs",
+      "mode": "100755",
+      "sha": "f328e4d9d04c31d0d70d16d21a07d1613be9d577",
+      "size": 13
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/algorithms/mod.rs",
+      "mode": "100755",
+      "sha": "a7c2d35445b9e010a100dd01afcc9c910185cda3",
+      "size": 35
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/algorithms/traits.rs",
+      "mode": "100755",
+      "sha": "a3d2acc1bc66108ccc0efbf7f965852c0e29a994",
+      "size": 1192
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/catalog/generated_catalog.rs",
+      "mode": "100755",
+      "sha": "d5518bd4d137c204aa380472c2a4925fa5766413",
+      "size": 616052
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/catalog/mod.rs",
+      "mode": "100755",
+      "sha": "3424f65174b8702312e48e4c5c8721c517cb98e4",
+      "size": 285
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/catalog/test_catalog.rs",
+      "mode": "100755",
+      "sha": "d2d7beb4941cfc5ed86303ef69ff46d911f6ef2b",
+      "size": 598
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/catalog/validation.rs",
+      "mode": "100755",
+      "sha": "35394e8482ca0584279402a1e1730cf48cbba0d1",
+      "size": 8689
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/chain.rs",
+      "mode": "100755",
+      "sha": "890f7d362413a84c03bd173c8c8ae63428c589ea",
+      "size": 4607
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constants.rs",
+      "mode": "100755",
+      "sha": "02488d296a6a55a73c9fd067866ad1176de8f91c",
+      "size": 306
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/balanced_feistel_prf.rs",
+      "mode": "100755",
+      "sha": "1fde13af1c8376af558e500a42bb7964983cca69",
+      "size": 5825
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/cbc_derived_fixed_unit.rs",
+      "mode": "100755",
+      "sha": "b7e8e2bc424c76b2a2492721fbb0f08d1fc8c226",
+      "size": 7994
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/ctr_derived_full_unit.rs",
+      "mode": "100755",
+      "sha": "c1908d17e9fa85f9b3d290d3b6b676081325d512",
+      "size": 6541
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/dual_primitive_feistel.rs",
+      "mode": "100755",
+      "sha": "a2b38223f16a4e640e9141e5da8edb658bc7d96f",
+      "size": 10115
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/ecc_material_feistel.rs",
+      "mode": "100755",
+      "sha": "b48a88979594653a36b824c87f1d3f908aecd3c1",
+      "size": 7499
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/ecc_material_wide_feistel.rs",
+      "mode": "100755",
+      "sha": "4d0c5fa047bb8c9d974d92d80499ddc0f414ca9d",
+      "size": 6359
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/full_unit_xor_keystream.rs",
+      "mode": "100755",
+      "sha": "494a50f5c005716fcacc84f290c5fa80cc94833d",
+      "size": 6460
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/hash_xof_feistel.rs",
+      "mode": "100755",
+      "sha": "b75e8af49ba3750ea6de9f9866c57a472dfd24c5",
+      "size": 6664
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/keyed_permutation_full_unit.rs",
+      "mode": "100755",
+      "sha": "638412f3f8717a0b6342c738ec5a55e557d8a380",
+      "size": 5248
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/mock_primitives_for_tests.rs",
+      "mode": "100755",
+      "sha": "5e61eb4776ddf0dc5e35b02d319b16d5b36fec42",
+      "size": 2875
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/mod.rs",
+      "mode": "100755",
+      "sha": "5c385a3b8a180e66be33c70fc6232115c6f8d588",
+      "size": 36775
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/permutation_plus_whitening.rs",
+      "mode": "100755",
+      "sha": "e9deb0b7de05044ab5f3e234c001e9c001dc9729",
+      "size": 5056
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/structural_nonlinear_hybrid.rs",
+      "mode": "100755",
+      "sha": "4872573c965bcbbec6160201be98c3e0c02662af",
+      "size": 7183
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/unbalanced_feistel.rs",
+      "mode": "100755",
+      "sha": "aca3d4dbfd4047591e03f9cc6a68e9d8676d840b",
+      "size": 8086
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/wide_block_feistel.rs",
+      "mode": "100755",
+      "sha": "9f5cc750dbe115f7b5eb4cb016348f49ab632525",
+      "size": 12112
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/xex_based_fixed_unit.rs",
+      "mode": "100755",
+      "sha": "378a54f203cc0ac41c4e2e5b53163f05d5779999",
+      "size": 6637
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/constructions/xts_like_fixed_unit.rs",
+      "mode": "100755",
+      "sha": "d354452cebe1e691fd0251cf1b3d3dc58838279b",
+      "size": 7846
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/context.rs",
+      "mode": "100755",
+      "sha": "8ac070903a56bc0b660e22f1ada275632bd223a1",
+      "size": 9408
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/engine/mod.rs",
+      "mode": "100755",
+      "sha": "695da96efbb53d3562d248659c644b7ec9dcbbff",
+      "size": 41
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/engine/reference.rs",
+      "mode": "100755",
+      "sha": "35d3b733ae6d7eb290014cb0792e5677a88799a0",
+      "size": 10824
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/error.rs",
+      "mode": "100755",
+      "sha": "a2bd9834226d10a5e17a4bdfa2a403755706d8b1",
+      "size": 367
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/kat.rs",
+      "mode": "100755",
+      "sha": "dc50f92cca5e6681f683b5bd1145f06a04f813a0",
+      "size": 767
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/mod.rs",
+      "mode": "100755",
+      "sha": "ad2ad5a47fd5205521e246b69629c94c2c588ee8",
+      "size": 1364
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/organization/mod.rs",
+      "mode": "100755",
+      "sha": "4347f6cc2e046f6e5ff3ce5306f127f65b27351f",
+      "size": 6816
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/organization/protected_table.rs",
+      "mode": "100644",
+      "sha": "031f997214efc4ea7e7fc84f96e424bc23a7c9a4",
+      "size": 11173
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/p1_07_closeout_tests.rs",
+      "mode": "100755",
+      "sha": "3f781595ef4d207fb4b076cf6e4a872a358b9c5b",
+      "size": 8086
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/aesni.rs",
+      "mode": "100755",
+      "sha": "34e8b8ed3dec3ef9d2d77864933aecfd0debb743",
+      "size": 12317
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/blocks.rs",
+      "mode": "100755",
+      "sha": "e315428f17eedfe340b83864de35d21d5d7dfa72",
+      "size": 37838
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/clefia.rs",
+      "mode": "100755",
+      "sha": "d799f83f6d7d46b94cfe6214bc1f9a1ca7285640",
+      "size": 12070
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/ecc.rs",
+      "mode": "100755",
+      "sha": "51c7654fe01badca0aabd15051e2a08df50811b9",
+      "size": 14477
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/hashes.rs",
+      "mode": "100755",
+      "sha": "22fe9578d0ce286da4c0ea4e227214e4c01ae227",
+      "size": 6795
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/mod.rs",
+      "mode": "100755",
+      "sha": "2610b3033b38986263b5ee8d8b004ef47f984a77",
+      "size": 12016
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/permutations.rs",
+      "mode": "100755",
+      "sha": "4d3f108901ce25edd0aeb8d67720d64053fd85b9",
+      "size": 19238
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/seed.rs",
+      "mode": "100755",
+      "sha": "196509462069286dca144a0ce98b7b0d65cff55b",
+      "size": 22768
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/skinny.rs",
+      "mode": "100755",
+      "sha": "0793896e82e2c64e9a4aecf2c9bd1b6aa055830e",
+      "size": 8198
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/sosemanuk.rs",
+      "mode": "100755",
+      "sha": "16f593b18cc93aaf81e0a27f5cdbfb235b8db9bf",
+      "size": 56439
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/streams.rs",
+      "mode": "100755",
+      "sha": "e5bf422092985edcaa18b929f0415d3e4ef53afb",
+      "size": 13320
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/primitives/structural.rs",
+      "mode": "100755",
+      "sha": "32ba7ffabcf5f7b7653c4bed49b054e75042d460",
+      "size": 22614
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/storage_effective_mk.rs",
+      "mode": "100755",
+      "sha": "fea9dd5e776ad21a7ecf2b47351eb0d951ab01ba",
+      "size": 6129
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/tests.rs",
+      "mode": "100755",
+      "sha": "a2b83bce5881c37b130ed8e611ccabd9e9c5f6e2",
+      "size": 13319
+    },
+    {
+      "path": "crates/tuff-cse-core/src/cse/unit.rs",
+      "mode": "100755",
+      "sha": "d2b8d4a471039ed0857d6c8c4fe280ce8e050509",
+      "size": 1276
+    },
+    {
+      "path": "crates/tuff-cse-core/src/digest.rs",
+      "mode": "100755",
+      "sha": "07e43101cafc0282d9925b96c9b4e79a67ad9218",
+      "size": 1800
+    },
+    {
+      "path": "crates/tuff-cse-core/src/key_lifecycle/bundle.rs",
+      "mode": "100755",
+      "sha": "7db0a7ca99a09d6423e701ea3c8c264b9b682818",
+      "size": 1522
+    },
+    {
+      "path": "crates/tuff-cse-core/src/key_lifecycle/mod.rs",
+      "mode": "100755",
+      "sha": "27c18d9f8cf7398bd2ab0d3c237a9df743921bde",
+      "size": 1056
+    },
+    {
+      "path": "crates/tuff-cse-core/src/key_lifecycle/pure_xor_retrieval.rs",
+      "mode": "100644",
+      "sha": "96f7628306a4edbb3f0366eb38947f6bc75b9d29",
+      "size": 57302
+    },
+    {
+      "path": "crates/tuff-cse-core/src/lib.rs",
+      "mode": "100755",
+      "sha": "35f029eda42f75c634fc8ccff881cb4444b43939",
+      "size": 339
+    },
+    {
+      "path": "crates/tuff-cse-core/src/probe.rs",
+      "mode": "100755",
+      "sha": "97f18df32c0baba853e1268172652def4ea225bb",
+      "size": 162
+    },
+    {
+      "path": "crates/tuff-cse-core/src/profile/alg_table.rs",
+      "mode": "100755",
+      "sha": "5c4594af4cd6dc822c1d09e86c28de16a6b003a7",
+      "size": 2657
+    },
+    {
+      "path": "crates/tuff-cse-core/src/profile/mod.rs",
+      "mode": "100755",
+      "sha": "8f9a52f9c02598e045901178ad701c4c90ddd2c8",
+      "size": 53
+    },
+    {
+      "path": "crates/tuff-cse-core/test-fixtures/engine-kat-network1280.hex",
+      "mode": "100644",
+      "sha": "f62eaceff8d446325d5a305e5f10a598230b0aed",
+      "size": 2561
+    },
+    {
+      "path": "crates/tuff-cse-core/test-fixtures/engine-kat-storage4096.hex",
+      "mode": "100644",
+      "sha": "6939bc7a893ceef4c7be861cfc3a843a00c76939",
+      "size": 8193
+    },
+    {
+      "path": "crates/tuff-cse-core/test_git.sh",
+      "mode": "100755",
+      "sha": "579cda1006508e756c4d61e73745ccd382264f7c",
+      "size": 214
+    },
+    {
+      "path": "crates/tuff-cse-plus/Cargo.toml",
+      "mode": "100755",
+      "sha": "6dd1615be32adb75b2e04f5ff4c31ab9dc9431f2",
+      "size": 421
+    },
+    {
+      "path": "crates/tuff-cse-plus/src/key_lifecycle/bootstrap.rs",
+      "mode": "100755",
+      "sha": "8b137891791fe96927ad78e64b0aad7bded08bdc",
+      "size": 1
+    },
+    {
+      "path": "crates/tuff-cse-plus/src/key_lifecycle/kms.rs",
+      "mode": "100755",
+      "sha": "5ba6e90b401ac728e062e1904a71e99180e8c26d",
+      "size": 942
+    },
+    {
+      "path": "crates/tuff-cse-plus/src/key_lifecycle/mod.rs",
+      "mode": "100755",
+      "sha": "ddcbd344dcdbd6724d21f60912c283bcb2885459",
+      "size": 247
+    },
+    {
+      "path": "crates/tuff-cse-plus/src/key_lifecycle/runtime_triplet.rs",
+      "mode": "100755",
+      "sha": "3d9a02b0f4b59a2bd5e3eb72a7581b4f0dcfaf34",
+      "size": 2135
+    },
+    {
+      "path": "crates/tuff-cse-plus/src/key_lifecycle/sealed_facility_key.rs",
+      "mode": "100755",
+      "sha": "1a264d947dd1330a4982c6319f66153bedf89bd3",
+      "size": 1309
+    },
+    {
+      "path": "crates/tuff-cse-plus/src/lib.rs",
+      "mode": "100755",
+      "sha": "de97460071d8c380e90a1c4b51bfa833ec675d02",
+      "size": 92
+    },
+    {
+      "path": "crates/tuff-cse-plus/src/policy.rs",
+      "mode": "100755",
+      "sha": "162797b6b5a4a946a1a30f937660919da2d3b8ee",
+      "size": 1995
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/Cargo.toml",
+      "mode": "100644",
+      "sha": "fd46cf51474c6dbfe2d67fec562dc4c196c06f0c",
+      "size": 500
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/src/lib.rs",
+      "mode": "100644",
+      "sha": "fb8a64d1cc974641c25c54ae0c6b1f0bab1dc767",
+      "size": 42641
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/src/pe_measurement.rs",
+      "mode": "100644",
+      "sha": "da9a2e5b274fdedb1984b741f95288e61751cc18",
+      "size": 30048
+    },
+    {
+      "path": "crates/tuff-cse-protected/Cargo.toml",
+      "mode": "100644",
+      "sha": "1e21db1a2a0e3e121861784e02234d23964bca75",
+      "size": 208
+    },
+    {
+      "path": "crates/tuff-cse-protected/src/lib.rs",
+      "mode": "100644",
+      "sha": "26d88e1a9d68d1cc13e8434fae60f33404e8d2b1",
+      "size": 28083
+    },
+    {
+      "path": "crates/tuff-cse-txn/Cargo.toml",
+      "mode": "100755",
+      "sha": "a3d094e97749a2e972bfc6460cc6a0c49ddbffc1",
+      "size": 595
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/api.rs",
+      "mode": "100755",
+      "sha": "55866bc5affc4fd1430cd51f04d61809698c9291",
+      "size": 42303
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/audit_log.rs",
+      "mode": "100755",
+      "sha": "1d84b3583a728f73f030fe1228be8e4b9d97f88d",
+      "size": 18881
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/backup.rs",
+      "mode": "100755",
+      "sha": "def28157cf01e153ae80dc74c01c70f863a2a755",
+      "size": 12750
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/deployment_profile.rs",
+      "mode": "100755",
+      "sha": "59182d184c53b032f447c9c3a812e90b99ad14b9",
+      "size": 10688
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/error.rs",
+      "mode": "100755",
+      "sha": "00a8d4aa46e547a091616ba6539d3c19d8de99e0",
+      "size": 616
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/key_provider.rs",
+      "mode": "100755",
+      "sha": "5af1c47bde6a0b24687b07a73fdc29163ec3115e",
+      "size": 7456
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/kms_split.rs",
+      "mode": "100755",
+      "sha": "d5910537e150a2ff20735f94c2e25e1ec9d0e869",
+      "size": 6906
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/lib.rs",
+      "mode": "100755",
+      "sha": "2598f4c62da40f82728c3aca267fe05325406b89",
+      "size": 2453
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/replay_guard.rs",
+      "mode": "100755",
+      "sha": "11e9b52c1c49143d56d23c1cf7725cdf1248d6c7",
+      "size": 7524
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/replay_journal.rs",
+      "mode": "100755",
+      "sha": "7b1cfa62a1fd1191788cafdebbfa98c101e66f3c",
+      "size": 9103
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/seal.rs",
+      "mode": "100755",
+      "sha": "d93418fe5712de619add62e447605423abd58b42",
+      "size": 4722
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/seal/interim_digest.rs",
+      "mode": "100755",
+      "sha": "b61c57504740d34d7e4fd4db43010e0d6390e923",
+      "size": 2282
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/sequence.rs",
+      "mode": "100755",
+      "sha": "1b034945b08378095b9e692495ea7af905a5711e",
+      "size": 16478
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/sequence_store.rs",
+      "mode": "100755",
+      "sha": "f494efe3bbe21ad5f73ad92a5053bd3a1cf560e4",
+      "size": 35763
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/sidecar.rs",
+      "mode": "100755",
+      "sha": "0d5aa60756d55effbea476a0d69b0844279fb2e2",
+      "size": 21019
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/types.rs",
+      "mode": "100755",
+      "sha": "e5a38304e9f39bf51e76a415a013467b89bae670",
+      "size": 5175
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/binding.rs",
+      "mode": "100755",
+      "sha": "b8f72c3deda310ae1f34a6b418f6c9f6eeea5b3a",
+      "size": 4698
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/decode.rs",
+      "mode": "100755",
+      "sha": "3e73bbb9144d0416fdc7785167c85f0ed5eb9cf6",
+      "size": 132
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/encode.rs",
+      "mode": "100755",
+      "sha": "f648d3fc75d0e396f4812ce4c4e0ae0d6a83ac29",
+      "size": 171
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/header.rs",
+      "mode": "100755",
+      "sha": "76519a19dafb20a3e39889b1fa0e2e8d8baa5625",
+      "size": 5818
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/key_ref.rs",
+      "mode": "100755",
+      "sha": "9805131dfb943c4250dd327b94ff2105f5583a85",
+      "size": 3204
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/mod.rs",
+      "mode": "100755",
+      "sha": "af010417f828b7eb813f8ef1e0e928af9132fe1c",
+      "size": 1832
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/packet.rs",
+      "mode": "100755",
+      "sha": "749f1f6337e5d914320dc96fd64f822484298957",
+      "size": 4921
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/seal.rs",
+      "mode": "100755",
+      "sha": "528e823c45608350d0a2ce91bde641e4c33b5f40",
+      "size": 1639
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/tlv.rs",
+      "mode": "100755",
+      "sha": "aef01f1d4ec5bb8b7dad76e5c0f0a1482ad1a534",
+      "size": 1732
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/wire/txn_core.rs",
+      "mode": "100755",
+      "sha": "d1c68f068ab8fd87e9954e67ae66cc932c208f9e",
+      "size": 5253
+    },
+    {
+      "path": "crates/tuff-cse-txn/src/witness_bridge.rs",
+      "mode": "100755",
+      "sha": "af38e6830e270e223f85d652ce6c302ff8eecc7d",
+      "size": 1689
+    },
+    {
+      "path": "deoxys-crate/.cargo-ok",
+      "mode": "100755",
+      "sha": "5f8b795830acbab5961c1a28c76a7916c9631493",
+      "size": 7
+    },
+    {
+      "path": "deoxys-crate/.cargo_vcs_info.json",
+      "mode": "100755",
+      "sha": "007c940a36da7c620cc407771a4456a48a863f55",
+      "size": 100
+    },
+    {
+      "path": "deoxys-crate/CHANGELOG.md",
+      "mode": "100755",
+      "sha": "dceb2df691ba7705cf3ab6b11c7d5711aa86fd3f",
+      "size": 1997
+    },
+    {
+      "path": "deoxys-crate/Cargo.lock",
+      "mode": "100755",
+      "sha": "5c7f98d05c34b9be8599107bdfbec668fdf0bf22",
+      "size": 4681
+    },
+    {
+      "path": "deoxys-crate/Cargo.toml",
+      "mode": "100755",
+      "sha": "dde2ee232908038ae9b30cc79498051a7ec73f72",
+      "size": 3338
+    },
+    {
+      "path": "deoxys-crate/Cargo.toml.orig",
+      "mode": "100755",
+      "sha": "e6a20ced20a6206ab0ff181edee6b5d15ece3dc6",
+      "size": 1334
+    },
+    {
+      "path": "deoxys-crate/LICENSE-APACHE",
+      "mode": "100755",
+      "sha": "69d3d81856b5ba721405ab9020f039f3d8f9f848",
+      "size": 10855
+    },
+    {
+      "path": "deoxys-crate/LICENSE-MIT",
+      "mode": "100755",
+      "sha": "11d191686916a833cbedf1eef8deab793e45c2ce",
+      "size": 1082
+    },
+    {
+      "path": "deoxys-crate/README.md",
+      "mode": "100755",
+      "sha": "ee49cfbcbbbc880fceccd8afd34d76012a350303",
+      "size": 2070
+    },
+    {
+      "path": "deoxys-crate/src/deoxys_bc.rs",
+      "mode": "100755",
+      "sha": "0dcad29971bd930e205ccfb006684ddfbb3437eb",
+      "size": 4379
+    },
+    {
+      "path": "deoxys-crate/src/lib.rs",
+      "mode": "100755",
+      "sha": "4ffdb3798d8df873af6b7b86765f63ba3e1af7b7",
+      "size": 13925
+    },
+    {
+      "path": "deoxys-crate/src/modes.rs",
+      "mode": "100755",
+      "sha": "b9be8bda581072e259dd189fb0954d140669c821",
+      "size": 13356
+    },
+    {
+      "path": "deoxys-crate/tests/deoxys_i_128.rs",
+      "mode": "100755",
+      "sha": "954869edd50722dc7954b41036edfe6291545d0e",
+      "size": 11709
+    },
+    {
+      "path": "deoxys-crate/tests/deoxys_i_256.rs",
+      "mode": "100755",
+      "sha": "dd389afb80105afbb75718a170e60644b815839f",
+      "size": 11804
+    },
+    {
+      "path": "deoxys-crate/tests/deoxys_ii_128.rs",
+      "mode": "100755",
+      "sha": "b8d0cf3dcbd1de20f8ac4fc3f6e9e7de472da4bd",
+      "size": 11742
+    },
+    {
+      "path": "deoxys-crate/tests/deoxys_ii_256.rs",
+      "mode": "100755",
+      "sha": "cd5294e7aab82ff21054069ad249ee343b44da1a",
+      "size": 11965
+    },
+    {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-AUDIT-001.md",
+      "mode": "100644",
+      "sha": "3fb23a31979eb60a29c077d33784d9af438e2551",
+      "size": 19478
+    },
+    {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-FIX-001-R1.md",
+      "mode": "100644",
+      "sha": "44f6d50468c4a09b6cafa4259ea863290a7aa31f",
+      "size": 10498
+    },
+    {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-FIX-001-R2.md",
+      "mode": "100644",
+      "sha": "520f19e17ba22476d5ccd7814c6fb36602468f32",
+      "size": 13874
+    },
+    {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-FIX-001-R3.md",
+      "mode": "100644",
+      "sha": "1dbbbeb60f387aa3b2f59bb50e00223cab084360",
+      "size": 13151
+    },
+    {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-FIX-001.md",
+      "mode": "100644",
+      "sha": "393229e635c596516e3084e3c3e6cbbfb0c1a581",
+      "size": 8394
+    },
+    {
+      "path": "docs/design/CSE-CPU 基本設計書 V1.00.md",
+      "mode": "100644",
+      "sha": "429683cfd50c55870b08d199dbcec7828503fb63",
+      "size": 66613
+    },
+    {
+      "path": "docs/design/CSE-CPU 詳細設計書 V0.10.md",
+      "mode": "100644",
+      "sha": "7c70449cee231124562f336c726dae4b3352d27a",
+      "size": 64017
+    },
+    {
+      "path": "docs/design/CSE-CPU_基本設計書_V1.10_20261025.md",
+      "mode": "100644",
+      "sha": "fd8038947dac67e54f15811a7e11d01860a42891",
+      "size": 94645
+    },
+    {
+      "path": "docs/design/CSE-CPU_詳細設計書_V0.20_20261023.md",
+      "mode": "100644",
+      "sha": "2e8fbc6444f1b0284429f55eda13043706780041",
+      "size": 76448
+    },
+    {
+      "path": "docs/design/CSE-CPU_詳細設計書_V0.30_20261025.md",
+      "mode": "100755",
+      "sha": "33de0b592d8c5296431eb1aacab2762a5458f6ce",
+      "size": 103434
+    },
+    {
+      "path": "docs/design/CSE-MAIL-DESIGN-016-reconciliation.md",
+      "mode": "100644",
+      "sha": "4085a948257c957d76e68540e7c198a440ff7f11",
+      "size": 5806
+    },
+    {
+      "path": "docs/design/CSE-MAIL-DESIGN-018-trust-root-requirements.md",
+      "mode": "100644",
+      "sha": "9869a461d77892170e95a19a97d11eed32db55c5",
+      "size": 8582
+    },
+    {
+      "path": "docs/design/CSE-MAIL-IMPL-020-engine-kat-candidates.md",
+      "mode": "100644",
+      "sha": "00733432f5ac3422f9e98f9eb0031eda0509f7e3",
+      "size": 3751
+    },
+    {
+      "path": "docs/design/CSE-Mail_INSTALLER_EXTERNAL_WIRE_PROPOSAL.md",
+      "mode": "100644",
+      "sha": "a5a54f79e032502ce9478a7615f2a113abcbac07",
+      "size": 2719
+    },
+    {
+      "path": "docs/design/CSE-Mail_USB鍵認証シーケンス詳細設計書_Rev2.md",
+      "mode": "100644",
+      "sha": "80be19de5d32a45efc95e6ea7bda27f8269f3ce3",
+      "size": 21080
+    },
+    {
+      "path": "docs/design/CSE-Mail_USB鍵認証シーケンス詳細設計書_Rev4.md",
+      "mode": "100644",
+      "sha": "55084bc88df702960f0b6f8d2738c45b297e3e54",
+      "size": 32248
+    },
+    {
+      "path": "docs/design/TUFF-CSE-CPU_重要情報隔離暗号化_基本設計書_Rev1.md",
+      "mode": "100644",
+      "sha": "a5d99325580e415c75779a16f038b2b93201ebc9",
+      "size": 32371
+    },
+    {
+      "path": "fix-001-r1.json",
+      "mode": "100644",
+      "sha": "b6545721332e1b6fa8f5bbea196b658d00dbe9e2",
+      "size": 2273
+    },
+    {
+      "path": "fix-001-r2.json",
+      "mode": "100644",
+      "sha": "4efcbd12dcbf2ca6e8cfc7d377998242cc264dc6",
+      "size": 6192
+    },
+    {
+      "path": "fix-001-r3.json",
+      "mode": "100644",
+      "sha": "46a03b9d53498ed7323db9fb01e2f2103326307d",
+      "size": 3603
+    },
+    {
+      "path": "fix-001.json",
+      "mode": "100644",
+      "sha": "90e9a0edcb97e2e3930b098fd926e06a0a965e32",
+      "size": 3683
+    },
+    {
+      "path": "install.sh",
+      "mode": "100755",
+      "sha": "46c14d3a9ce95f7bcea7dc7c6d99295257a9ede5",
+      "size": 63
+    },
+    {
+      "path": "src/autostart_runtime.rs",
+      "mode": "100755",
+      "sha": "626411d5c9311053405a3f169a8161ecb9fa4775",
+      "size": 3187
+    },
+    {
+      "path": "src/bin/cse-install.rs",
+      "mode": "100755",
+      "sha": "0c77dd4242d51f0c59c2183b38dd119e5343f7b1",
+      "size": 3148
+    },
+    {
+      "path": "src/bin/cse-install/installer_seed.rs",
+      "mode": "100644",
+      "sha": "acc733ee27e0d4fffe7b5a44fa5601d1bc0d10d1",
+      "size": 6252
+    },
+    {
+      "path": "src/bin/cse-mail.rs",
+      "mode": "100755",
+      "sha": "1a0bc96d1d818b06f577631731b036495af948d6",
+      "size": 12961
+    },
+    {
+      "path": "src/bin/cse-uninstall.rs",
+      "mode": "100755",
+      "sha": "07726306979cec46374c2189703398707c6b55f7",
+      "size": 169
+    },
+    {
+      "path": "src/bootstrap.rs",
+      "mode": "100755",
+      "sha": "131e426c5663fd8c9ef0c629e1690ac5d994229b",
+      "size": 6754
+    },
+    {
+      "path": "src/cli.rs",
+      "mode": "100644",
+      "sha": "dea5f9541519bd3fc78ba91752d42f0709397c44",
+      "size": 3835
+    },
+    {
+      "path": "src/config.rs",
+      "mode": "100755",
+      "sha": "c08927313ff2e4c726353dc1fda3de6c721b1444",
+      "size": 4999
+    },
+    {
+      "path": "src/container_io.rs",
+      "mode": "100755",
+      "sha": "3b4ba8033dfb3f06652d75543ae91e7900efdb3b",
+      "size": 13936
+    },
+    {
+      "path": "src/cpu_storage_stream.rs",
+      "mode": "100644",
+      "sha": "2b4f4206690e2aa5637d19d07387c079ec04ac52",
+      "size": 4006
+    },
+    {
+      "path": "src/cse_identity.rs",
+      "mode": "100644",
+      "sha": "0a16bfdf98858b1e7578f376121ff4be1ebf20dd",
+      "size": 1124
+    },
+    {
+      "path": "src/diagnostic.rs",
+      "mode": "100644",
+      "sha": "7b8958f66cbdb6231a7d739dc13bfbfa60feb065",
+      "size": 2951
+    },
+    {
+      "path": "src/executable_integrity.rs",
+      "mode": "100644",
+      "sha": "f5ded9ac58be56b1c1ccfade34408a8909c25192",
+      "size": 1907
+    },
+    {
+      "path": "src/input_file.rs",
+      "mode": "100644",
+      "sha": "bfb63e92babd647d3860ac4567e19183912a00f3",
+      "size": 4192
+    },
+    {
+      "path": "src/installer.rs",
+      "mode": "100644",
+      "sha": "fe9a8814924f3e4ca53f4cba6b932b652d0a83f4",
+      "size": 9431
+    },
+    {
+      "path": "src/installer_persistence.rs",
+      "mode": "100644",
+      "sha": "296e3393caea86b4dd9a6ee6bce511ec007de4b6",
+      "size": 19141
+    },
+    {
+      "path": "src/integrity.rs",
+      "mode": "100755",
+      "sha": "72912252953b9e2d0782847d10195a4467146fdf",
+      "size": 193
+    },
+    {
+      "path": "src/ipv4_record.rs",
+      "mode": "100644",
+      "sha": "b20d74b4ef3a7895dce57c5b3ccca219c02eb32d",
+      "size": 1716
+    },
+    {
+      "path": "src/lib.rs",
+      "mode": "100755",
+      "sha": "9f747debb3de13d5152c85549ff5ed14cf844e53",
+      "size": 1751
+    },
+    {
+      "path": "src/linux_daemon.rs",
+      "mode": "100755",
+      "sha": "6b7bffc6cb52d4ec6fe9d210916f2198ec8cfdd2",
+      "size": 3738
+    },
+    {
+      "path": "src/managed_namespace.rs",
+      "mode": "100755",
+      "sha": "f79a5850ef069fa725145790ee6a5b1376f39a4e",
+      "size": 8785
+    },
+    {
+      "path": "src/package_access.rs",
+      "mode": "100644",
+      "sha": "befd59116cb442c5ec5b978b52c949f49f824ac2",
+      "size": 8798
+    },
+    {
+      "path": "src/peer_alg_bit_response.rs",
+      "mode": "100644",
+      "sha": "c7370e9824d49142d94f10e0df0e51d6bef7e458",
+      "size": 5163
+    },
+    {
+      "path": "src/peer_alg_challenge.rs",
+      "mode": "100644",
+      "sha": "103aa365ea623d7282031c2e7c8d4e219b42b58c",
+      "size": 5459
+    },
+    {
+      "path": "src/peer_alg_challenge_state.rs",
+      "mode": "100644",
+      "sha": "1d3733e8f830fcd38cea56f49fbecfcd21c17381",
+      "size": 4123
+    },
+    {
+      "path": "src/peer_alg_engine_binding.rs",
+      "mode": "100644",
+      "sha": "7bd516e3058697b829726b2d5eea0d3d5a60f9eb",
+      "size": 2967
+    },
+    {
+      "path": "src/peer_alg_mutual_match.rs",
+      "mode": "100644",
+      "sha": "a948aa21900cd09c080e98e3fa77b841a8083d53",
+      "size": 2607
+    },
+    {
+      "path": "src/peer_alg_preflight.rs",
+      "mode": "100644",
+      "sha": "9dd57e146cf9e2a0f06e813d83328fdcfa9859eb",
+      "size": 7649
+    },
+    {
+      "path": "src/peer_bilateral_preflight.rs",
+      "mode": "100644",
+      "sha": "730a337a16c8396dfab50b0bdeaf15f50f27c45d",
+      "size": 10698
+    },
+    {
+      "path": "src/peer_ipv4_directory.rs",
+      "mode": "100644",
+      "sha": "6045b168cac202e6be34d80b24c61d2ec1440a5d",
+      "size": 8484
+    },
+    {
+      "path": "src/peer_key_directory.rs",
+      "mode": "100644",
+      "sha": "8ffbdd32b1dbd89f20b13f4935ec7d4835cbec89",
+      "size": 8367
+    },
+    {
+      "path": "src/peer_key_page.rs",
+      "mode": "100644",
+      "sha": "fbd62e3b422a9ef074f9b575cb7e9404babdcfde",
+      "size": 6305
+    },
+    {
+      "path": "src/peer_key_record.rs",
+      "mode": "100644",
+      "sha": "2edfbe652ff0f38c2689a0ca2e0603ef06c423b3",
+      "size": 3444
+    },
+    {
+      "path": "src/peer_key_vault.rs",
+      "mode": "100644",
+      "sha": "3a17986b4e208991093356f288fb2774a75c0f6f",
+      "size": 12312
+    },
+    {
+      "path": "src/peer_local_lookup.rs",
+      "mode": "100644",
+      "sha": "a5ddf511a7a905c79648e739f4f69ac173ba034e",
+      "size": 5052
+    },
+    {
+      "path": "src/platform.rs",
+      "mode": "100755",
+      "sha": "b744ad32b6ca1d08b1fcfa8aa7962d6409369f2d",
+      "size": 193
+    },
+    {
+      "path": "src/process_lock.rs",
+      "mode": "100755",
+      "sha": "302d2a97bf0cb61041fc866d8653a12597c5085b",
+      "size": 4251
+    },
+    {
+      "path": "src/protected_cse.rs",
+      "mode": "100644",
+      "sha": "6f3607446e219d76c805161e3a240721db45c832",
+      "size": 27993
+    },
+    {
+      "path": "src/protected_interfaces.rs",
+      "mode": "100644",
+      "sha": "3ad9a0f3f214bc11e268e00c9c9fb43f86869e74",
+      "size": 27167
+    },
+    {
+      "path": "src/recovery.rs",
+      "mode": "100755",
+      "sha": "8c093eeff7b85cb0d7df71e42e2f0ce43e77373a",
+      "size": 2959
+    },
+    {
+      "path": "src/recovery_code.rs",
+      "mode": "100644",
+      "sha": "f450fe558e23649e93433f74e4f908045b42a595",
+      "size": 2747
+    },
+    {
+      "path": "src/runtime_startup.rs",
+      "mode": "100644",
+      "sha": "82a7590fc5f6ec8599553a4a1935f5d6db95438e",
+      "size": 2612
+    },
+    {
+      "path": "src/seed23.rs",
+      "mode": "100644",
+      "sha": "98c1e59fd2ad24df9770f05248fcabe3e596c6b7",
+      "size": 4571
+    },
+    {
+      "path": "src/shared_peer_key_directory.rs",
+      "mode": "100644",
+      "sha": "9c774eb34bbd944aaced6f14895ffec6b03d1f0a",
+      "size": 12055
+    },
+    {
+      "path": "src/staged_output.rs",
+      "mode": "100644",
+      "sha": "c863bfc07ef38352d0e37df2dbc80c2ee3da5b7c",
+      "size": 7236
+    },
+    {
+      "path": "src/status.rs",
+      "mode": "100644",
+      "sha": "0afb112a3f87e00e583a115312c554ba4d32fd47",
+      "size": 34225
+    },
+    {
+      "path": "src/storage_stream.rs",
+      "mode": "100644",
+      "sha": "971a599355dd2c94839536c22dec24b8ea5aeb71",
+      "size": 2111
+    },
+    {
+      "path": "src/transparent_bridge.rs",
+      "mode": "100755",
+      "sha": "561cbf986591f9f383feee99514393031f89316e",
+      "size": 18445
+    },
+    {
+      "path": "src/usb.rs",
+      "mode": "100755",
+      "sha": "846604866713a3cd0f4c3a9ee3973251a183aa46",
+      "size": 50
+    },
+    {
+      "path": "src/usb_presence.rs",
+      "mode": "100644",
+      "sha": "c9897ffc6f97dd9be36049efce367d261f69fd8b",
+      "size": 10888
+    },
+    {
+      "path": "src/usb_presence_windows.rs",
+      "mode": "100644",
+      "sha": "0e34fcd9a7890263345e311ae3fa1ffd040509d5",
+      "size": 6448
+    },
+    {
+      "path": "src/usb_volume.rs",
+      "mode": "100644",
+      "sha": "6f0618d662061850a38b2b7438e59b890a039b91",
+      "size": 13630
+    },
+    {
+      "path": "src/windows_service.rs",
+      "mode": "100755",
+      "sha": "8f49e4eeb38bb9e533e13983dfbbaa2f611c7864",
+      "size": 1709
+    },
+    {
+      "path": "tests/cli.rs",
+      "mode": "100644",
+      "sha": "20901e0a24dd69c46f6801c8176f6d1043a93691",
+      "size": 3015
+    },
+    {
+      "path": "tests/cpu_storage_stream.rs",
+      "mode": "100644",
+      "sha": "71534837ea3448a70ed2b1b6596d21db7370fbb8",
+      "size": 4254
+    },
+    {
+      "path": "tests/cse_identity.rs",
+      "mode": "100644",
+      "sha": "dbb82f50e14fd0b858d3a1ad967be32e87b9cf92",
+      "size": 656
+    },
+    {
+      "path": "tests/input_file.rs",
+      "mode": "100644",
+      "sha": "8ccee167950f026c80626cd0734d3917196b4abb",
+      "size": 3796
+    },
+    {
+      "path": "tests/ipv4_record.rs",
+      "mode": "100644",
+      "sha": "319578e3d72679e2b3fef11fc04c6dd6c0693e00",
+      "size": 1824
+    },
+    {
+      "path": "tests/recovery_code.rs",
+      "mode": "100644",
+      "sha": "e816a5896216ba42ae5ef8e55fd9dd851dfca486",
+      "size": 3020
+    },
+    {
+      "path": "tests/staged_output.rs",
+      "mode": "100644",
+      "sha": "f5c00598e0c9a8a42c398606b7562770c88c79cb",
+      "size": 4368
+    },
+    {
+      "path": "tests/storage_stream.rs",
+      "mode": "100644",
+      "sha": "af702998e8ac3aecde9ce7e009c62e2905749006",
+      "size": 3202
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/.cargo-ok",
+      "mode": "100644",
+      "sha": "5f8b795830acbab5961c1a28c76a7916c9631493",
+      "size": 7
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/.cargo_vcs_info.json",
+      "mode": "100644",
+      "sha": "d82ce89bc535f352361885ccf2e68d70a40b9d14",
+      "size": 94
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/.gitignore",
+      "mode": "100644",
+      "sha": "13d8519f7cac1e616f5a58f095bed6a9c67d7761",
+      "size": 282
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/ANALYSIS.md",
+      "mode": "100644",
+      "sha": "c4e22a75743967fcd8a36ffcc3f2bb70063287a6",
+      "size": 2004
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/ASYMMETRIC.md",
+      "mode": "100644",
+      "sha": "a053752dcca7ad248be4b2ad8e1abf4ff2adaac8",
+      "size": 52221
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/BENCHMARKING.md",
+      "mode": "100644",
+      "sha": "9e5f42caf1371419534f30cd806072a9e8e4b10f",
+      "size": 7183
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/CHANGELOG.md",
+      "mode": "100644",
+      "sha": "00b4fd835d4ac999f51b311366c6d3a337742200",
+      "size": 4189
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/Cargo.toml",
+      "mode": "100644",
+      "sha": "5ffbbfd66b263142c24a5108c007addc0972fda2",
+      "size": 2071
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/Cargo.toml.orig",
+      "mode": "100644",
+      "sha": "62a45525a84e7723bee08ee5ca1fa1a90ff20e54",
+      "size": 1033
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/LICENSE",
+      "mode": "100644",
+      "sha": "5fa938e8bf42dbad5504b918b1729f825d562a10",
+      "size": 1301
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/MANUAL.md",
+      "mode": "100644",
+      "sha": "f0d28e01b9209cd16c5af978fdcc2a08b881bb4d",
+      "size": 47031
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/POSTQUANTUM.md",
+      "mode": "100644",
+      "sha": "0a59964588827f75370c25d0eb1841eef566b409",
+      "size": 24959
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/R-REPORT.md",
+      "mode": "100644",
+      "sha": "5d7e7c732a9c7e04fecd79e50dd1e97b467cbdfb",
+      "size": 112593
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/README.md",
+      "mode": "100644",
+      "sha": "d9e271575353cde81b0abf63abefa6ab4fde27f8",
+      "size": 46922
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/SYMMETRIC.md",
+      "mode": "100644",
+      "sha": "5e09b62b666e245d7bb12b5d86d712cf73106885",
+      "size": 29546
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/README.md",
+      "mode": "100644",
+      "sha": "3603b1e6c6f155f905d9052e339cb41eef571669",
+      "size": 3379
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/canonical/hash.md",
+      "mode": "100644",
+      "sha": "5a0385f027e6413435efe9e25e6b0ecb8d7e43db",
+      "size": 2600
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/canonical/pk.md",
+      "mode": "100644",
+      "sha": "09800de882f40d9f64d2b7f25fd11c23ff31b5ed",
+      "size": 15011
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/canonical/symmetric.md",
+      "mode": "100644",
+      "sha": "3d72f06664d94b95720bfea46515716d89b28ac8",
+      "size": 11334
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/csv/hash.csv",
+      "mode": "100644",
+      "sha": "64ec5b1ddb28dc67c6420f61efa039a641f4f901",
+      "size": 266
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/csv/pk_mldsa.csv",
+      "mode": "100644",
+      "sha": "164c44e262e360243ffd0e28c727e4d02abf2e48",
+      "size": 392
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/csv/pk_mlkem.csv",
+      "mode": "100644",
+      "sha": "cc101f7316068d188cdf23d928bd6698c39abd25",
+      "size": 407
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/csv/pk_ntru.csv",
+      "mode": "100644",
+      "sha": "85aaedf7310a2ae11c8cf183c1df7a30608b0675",
+      "size": 381
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/csv/pk_pq.csv",
+      "mode": "100644",
+      "sha": "3bbc8365541cca7437dc2a32db742f0b86a52257",
+      "size": 533
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/csv/pk_rsa_ec.csv",
+      "mode": "100644",
+      "sha": "837bdd70dee44a5181bbe20127c785e5ac8c6236",
+      "size": 484
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/csv/symmetric.csv",
+      "mode": "100644",
+      "sha": "a684d122e116a46305de9ed2f82f1ed32638ac8a",
+      "size": 489
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/darby/hash.md",
+      "mode": "100644",
+      "sha": "78ef64cd51ea2175a658ebc9a60da71bb302d12f",
+      "size": 1403
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/darby/hash.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/darby/host.txt",
+      "mode": "100644",
+      "sha": "9db6616930175b62c92066a324f07052735f657d",
+      "size": 294
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/darby/pk.md",
+      "mode": "100644",
+      "sha": "d89d6c34f0d8d202a3d00bffceed2884149dee17",
+      "size": 9808
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/darby/pk.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/darby/symmetric.md",
+      "mode": "100644",
+      "sha": "3f376cab9b4d71ecd62c807bc49b172e65bf1b9c",
+      "size": 7211
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/darby/symmetric.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/merged/hash.md",
+      "mode": "100644",
+      "sha": "4faddc52b28db70eb30421899f37ef67622fb918",
+      "size": 2895
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/merged/pk.md",
+      "mode": "100644",
+      "sha": "d4adb94a7c130f7c36f6004b77585a015557aae0",
+      "size": 15288
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/merged/symmetric.md",
+      "mode": "100644",
+      "sha": "6f7675732f87026c546b13cbe271de87be103691",
+      "size": 11699
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/moore/hash.md",
+      "mode": "100644",
+      "sha": "7e3941ba405a5f92d09646504258a45e9a224cc4",
+      "size": 1403
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/moore/hash.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/moore/host.txt",
+      "mode": "100644",
+      "sha": "19c0dbe913798598d1f4fbaa80e273d2336b72d5",
+      "size": 288
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/moore/pk.md",
+      "mode": "100644",
+      "sha": "da542bded2ebebe97f0e02ffc4322b9b4532ac70",
+      "size": 9805
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/moore/pk.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/moore/symmetric.md",
+      "mode": "100644",
+      "sha": "b3b8e2945210d65eee4d021ec74581976f19ee76",
+      "size": 7199
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/moore/symmetric.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/wigner/hash.md",
+      "mode": "100644",
+      "sha": "d956f6ddbc66dd6ffd49bd2d53aa71101d57872b",
+      "size": 1403
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/wigner/hash.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/wigner/host.txt",
+      "mode": "100644",
+      "sha": "8f66f3e7e7e11ae0eced6a724dd80a4734822f28",
+      "size": 311
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/wigner/pk.md",
+      "mode": "100644",
+      "sha": "2a8b314883efc083f760a39c788833cfd3db1000",
+      "size": 9811
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/wigner/pk.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/wigner/symmetric.md",
+      "mode": "100644",
+      "sha": "a7b416fdd770323976fb4e634e78e31752cc7937",
+      "size": 7210
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/bench/sweep-2026-05-08/wigner/symmetric.stderr",
+      "mode": "100644",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/kat/ntruhps509.rsp",
+      "mode": "100644",
+      "sha": "ef16e09532deefa0d95974785b2e8cb0fc2f121b",
+      "size": 487008
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/kat/ntruhps677.rsp",
+      "mode": "100644",
+      "sha": "cd58c4cae843b12503feaeef5661e15e330f84ad",
+      "size": 639208
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/kat/ntruhps821.rsp",
+      "mode": "100644",
+      "sha": "29fe07a46ef13983627976d5f6e0b683107cc75d",
+      "size": 830408
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/kat/ntruhrss701.rsp",
+      "mode": "100644",
+      "sha": "18bff2eb1da138fdcb1c95c378546f3f92a612be",
+      "size": 765605
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/README.md",
+      "mode": "100644",
+      "sha": "66688b72d2a502d250b6de511ed8e3365c297e6b",
+      "size": 1485
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/bench_bigint.rs",
+      "mode": "100644",
+      "sha": "26d2abcfbf9acb8a4e2d53fd1b67e232eba0e324",
+      "size": 4502
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/bench_public_key.rs",
+      "mode": "100644",
+      "sha": "15b16197394485f0757ee250917fc7b0e33d1a7b",
+      "size": 19966
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/ees_regression_gen.rs",
+      "mode": "100644",
+      "sha": "5e167b026e85a2580396bbbfe17e16575327e222",
+      "size": 1982
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/pilot_cipher.rs",
+      "mode": "100644",
+      "sha": "6758996c1a8d7a8b97f06593b551510ce2541b57",
+      "size": 13067
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/pilot_hash.rs",
+      "mode": "100644",
+      "sha": "d3829145ab41d081c027f4a447a798b9728f3c2c",
+      "size": 4224
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/pilot_pk.rs",
+      "mode": "100644",
+      "sha": "a3eda3c64c11bf991cc05db4d5959fc059447b00",
+      "size": 49270
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/pilot_sm4.rs",
+      "mode": "100644",
+      "sha": "6169456c61e9acac658d9caae393f2a80a2e95ce",
+      "size": 868
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/bin/profile_ct_anf.rs",
+      "mode": "100644",
+      "sha": "489a0d57dff3b1f8b26c328ee094ae5c259a8990",
+      "size": 3945
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/README.md",
+      "mode": "100644",
+      "sha": "d35ea8fed8a6ae85738f89ecd71211f7a346e0c3",
+      "size": 2404
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/aes.rs",
+      "mode": "100644",
+      "sha": "3d5ef005dbb883039db3c4e289b693f8156a971e",
+      "size": 66370
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/camellia.rs",
+      "mode": "100644",
+      "sha": "8bb6c56cf9c69f21d0933f62c46577b969bb3144",
+      "size": 29182
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/cast128.rs",
+      "mode": "100644",
+      "sha": "78dd1d168f34b761c15557d646572861d749e079",
+      "size": 16604
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/cast128_tables.rs",
+      "mode": "100644",
+      "sha": "98dbc2a9eeffc80d83f0e12a5c02f7d36ebeb2d0",
+      "size": 29056
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/chacha20.rs",
+      "mode": "100644",
+      "sha": "1314eadd2fb02c78c40238cb988255e7b7bc5581",
+      "size": 11460
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/des.rs",
+      "mode": "100644",
+      "sha": "9e053340044f7babafaab224a8fee2a7162d9176",
+      "size": 61258
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/grasshopper.rs",
+      "mode": "100644",
+      "sha": "aa80b5ab079cbd43ca6e606387871ab2a2fed589",
+      "size": 23380
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/magma.rs",
+      "mode": "100644",
+      "sha": "9b244bd0e747749b3594be5a5c2f75bff0274c80",
+      "size": 18295
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/mod.rs",
+      "mode": "100644",
+      "sha": "965a0d9df1372830b8255ab8f52b62fa56eebc02",
+      "size": 937
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/present.rs",
+      "mode": "100644",
+      "sha": "35467e0ae9ca33276090ec46754fbae1f03f0278",
+      "size": 15368
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/rabbit.rs",
+      "mode": "100644",
+      "sha": "2c2dcef05f14ed6f067e9c918b4c1cdebd68dd3b",
+      "size": 10427
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/salsa20.rs",
+      "mode": "100644",
+      "sha": "7345ed138c7dfac7f7319a69483e19182015e1e7",
+      "size": 10455
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/seed.rs",
+      "mode": "100644",
+      "sha": "9ac684ed482892a7a438e44d277ba8a359aa8c34",
+      "size": 15938
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/serpent.rs",
+      "mode": "100644",
+      "sha": "9fdb011e4a22acefecc31a2a61f74af1207472c3",
+      "size": 20215
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/simon.rs",
+      "mode": "100644",
+      "sha": "799fc231e2a4dfdb216a8de5ecf56fdfb3f3533f",
+      "size": 19264
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/simon_speck_util.rs",
+      "mode": "100644",
+      "sha": "136a8cf98b74aa8a3c01aff2e6381eb7ba756ce8",
+      "size": 1056
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/sm4.rs",
+      "mode": "100644",
+      "sha": "03bf6e8f32373f7536419022ebb19806c0bb2144",
+      "size": 16785
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/snow3g.rs",
+      "mode": "100644",
+      "sha": "9bfa21cc7d5cad34173a8617378408e5f69c0f37",
+      "size": 39302
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/speck.rs",
+      "mode": "100644",
+      "sha": "ce219516b7c315e97a80b4aa14987b3e87b3962a",
+      "size": 17791
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/twofish.rs",
+      "mode": "100644",
+      "sha": "d0d1554b68f22e5728416ed7dbdfeaa47f0c3410",
+      "size": 21721
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ciphers/zuc.rs",
+      "mode": "100644",
+      "sha": "8ed71c78bd31cf508a762cb32ab22bde1bb0894b",
+      "size": 20099
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/cprng/README.md",
+      "mode": "100644",
+      "sha": "8d9587e58a5e4a0ee8f47ab57289014f0a61b212",
+      "size": 1494
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/cprng/ctr_drbg.rs",
+      "mode": "100644",
+      "sha": "c0fef228fb689a59ae37d1230ed9c466a8bb8829",
+      "size": 8123
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/cprng/mod.rs",
+      "mode": "100644",
+      "sha": "53fb2f3035dd72444b532402201ef825a0349ee4",
+      "size": 185
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/ct.rs",
+      "mode": "100644",
+      "sha": "e93517efba0876c1adb829aad2b7e4e97e13bf06",
+      "size": 24201
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/README.md",
+      "mode": "100644",
+      "sha": "acf1a50285700d277c792fb89fbdafb96e2267c5",
+      "size": 1722
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/hkdf.rs",
+      "mode": "100644",
+      "sha": "5598e98ad00dd9a0226fcff819ba9f1aa3d4853b",
+      "size": 10543
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/hmac.rs",
+      "mode": "100644",
+      "sha": "f4b0bd5df8f30928367b670386ef28dfd42017eb",
+      "size": 8308
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/md5.rs",
+      "mode": "100644",
+      "sha": "baa0394a27a8600093aa2c2d7a93f01d3ac0d2ba",
+      "size": 7770
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/mod.rs",
+      "mode": "100644",
+      "sha": "2b6bc68a6c45175aaa696cb336a8a2bbaa1a3aae",
+      "size": 3123
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/ripemd160.rs",
+      "mode": "100644",
+      "sha": "9f19519204375d09973eb808d8310a843a2818d5",
+      "size": 9079
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/sha1.rs",
+      "mode": "100644",
+      "sha": "404763bb9275e604bbc493466c16f37d8d3c3982",
+      "size": 6734
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/sha2.rs",
+      "mode": "100644",
+      "sha": "2ce537f0ae3a8299ffb612b3b967f1f20f4e8ccf",
+      "size": 25387
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/hash/sha3.rs",
+      "mode": "100644",
+      "sha": "ae691250a2c855140bc8039eaf56f6aee2ba763d",
+      "size": 20590
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/lib.rs",
+      "mode": "100644",
+      "sha": "3d028623bd19ad7bfe8619be05d21e0fb91cff2b",
+      "size": 16413
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/README.md",
+      "mode": "100644",
+      "sha": "555d39e91e641f873a7d7c24a97f0061d8a9705d",
+      "size": 3309
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/chacha20_poly1305.rs",
+      "mode": "100644",
+      "sha": "43ed8cca24938121396b64711d51dc854afb23bc",
+      "size": 9171
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/eax.rs",
+      "mode": "100644",
+      "sha": "e869e3ca3256646e3a26b4aa9419dc97ccc4bae4",
+      "size": 11030
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/gcm_siv.rs",
+      "mode": "100644",
+      "sha": "1138a023c921ab992a410bf3ea3385e8a7a9dca9",
+      "size": 12171
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/mod.rs",
+      "mode": "100644",
+      "sha": "430707e6ca728f297460b7acc8e68f1b24bb5aa0",
+      "size": 79182
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/ocb.rs",
+      "mode": "100644",
+      "sha": "d2f7667023b943213f73dcc52ac6c28cf1d1c732",
+      "size": 11949
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/poly1305.rs",
+      "mode": "100644",
+      "sha": "3ec66f57f9b2127f5a3219ddcd56281b532d66c1",
+      "size": 4236
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/modes/siv.rs",
+      "mode": "100644",
+      "sha": "4a1627dbddeddd89f562d094529237d1b628fa5e",
+      "size": 11022
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/README.md",
+      "mode": "100644",
+      "sha": "b2bfe596680e45d410e207b27ecff5adbc5c2320",
+      "size": 3776
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/bigint.rs",
+      "mode": "100644",
+      "sha": "dcd7e355a099708b860a880846f83ec18b1eeca4",
+      "size": 41479
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/cocks.rs",
+      "mode": "100644",
+      "sha": "db13f6dd0c6a6277d9d00ab1a5fba0db76381a6f",
+      "size": 14413
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/dh.rs",
+      "mode": "100644",
+      "sha": "cd02b34011d7bcb896becc2538f1635e16afabbf",
+      "size": 20138
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/dsa.rs",
+      "mode": "100644",
+      "sha": "c92a1f9c816e88e1aeba257f0ea6cb255b2bdfbc",
+      "size": 35426
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ec.rs",
+      "mode": "100644",
+      "sha": "b8f50d2c74ce0718ec8ad41c42a0ecbda3e70af8",
+      "size": 75796
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ec_edwards.rs",
+      "mode": "100644",
+      "sha": "766f7eab45d58230b4248386c01e3e0dc4c59db3",
+      "size": 39017
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ec_elgamal.rs",
+      "mode": "100644",
+      "sha": "27f0f9e9d60ff4b3ffa45ba1054d169ba4d8ad30",
+      "size": 40096
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ecdh.rs",
+      "mode": "100644",
+      "sha": "21eed1b0ea71076ab0b09a9921bc1cf1d968ddf0",
+      "size": 24442
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ecdsa.rs",
+      "mode": "100644",
+      "sha": "163513abc29d34054bb87b64154a492d472f7105",
+      "size": 45042
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ecies.rs",
+      "mode": "100644",
+      "sha": "a2b9c4fd34579083ccd22e0307d21bc588b3285e",
+      "size": 28815
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ed25519.rs",
+      "mode": "100644",
+      "sha": "a0a76788f62ab315ddd3b53484f9458339442f1d",
+      "size": 25152
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/eddsa.rs",
+      "mode": "100644",
+      "sha": "7bb577ff81e735d34b3d3c29b9615b960a79d76b",
+      "size": 22067
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/edwards_dh.rs",
+      "mode": "100644",
+      "sha": "8c3eccfb6992edfa2217078a5cd5b6a0ba6fed00",
+      "size": 13307
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/edwards_elgamal.rs",
+      "mode": "100644",
+      "sha": "795ae53bbe361bca8009f62c5c14cf5c830876da",
+      "size": 22156
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/elgamal.rs",
+      "mode": "100644",
+      "sha": "40c46fec70c8cf3f468e580ac5f364ab9ac1c3a8",
+      "size": 26679
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/gf2m.rs",
+      "mode": "100644",
+      "sha": "0a30c3a00f5fd4b8ccb7aa8ede96d6a721553f27",
+      "size": 10457
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/io.rs",
+      "mode": "100644",
+      "sha": "a7d68cdf14dd1e7ef056d2cd13d33f87b10e954a",
+      "size": 15480
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ml_dsa.rs",
+      "mode": "100644",
+      "sha": "6abbbae6434a09c313588bdd0e0e54c57bace204",
+      "size": 60759
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ml_kem.rs",
+      "mode": "100644",
+      "sha": "175a51d11275731e0109ce610865bf7606da0064",
+      "size": 44680
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/mod.rs",
+      "mode": "100644",
+      "sha": "21237553b67432073e2a1d32c36f89829a322a9c",
+      "size": 3402
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees1087ep1.rs",
+      "mode": "100644",
+      "sha": "9cb272aa3e803cfc9fc238f656143e6a1ffec9b3",
+      "size": 1031
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees1087ep2.rs",
+      "mode": "100644",
+      "sha": "dfcbfb4154c8d26b779ebbfce047b06ac1b366c8",
+      "size": 1035
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees1171ep1.rs",
+      "mode": "100644",
+      "sha": "8890516053692ef6054d088461452b31a81c573f",
+      "size": 1035
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees1499ep1.rs",
+      "mode": "100644",
+      "sha": "dd6a9529296cbbbcd5eae1891a6ae8609b61d904",
+      "size": 1031
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees401ep1.rs",
+      "mode": "100644",
+      "sha": "7bce9d89e8e88e0e4b26d624da593bd0e0922179",
+      "size": 1016
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees443ep1.rs",
+      "mode": "100644",
+      "sha": "d1b641c8044b88d2f11558afba7715ff3543b4f9",
+      "size": 1086
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees449ep1.rs",
+      "mode": "100644",
+      "sha": "4e3c3f99d19620bc76ba993aea04d77d1be1cb0f",
+      "size": 1015
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees541ep1.rs",
+      "mode": "100644",
+      "sha": "cf283e2da832a7bd0aeead7c95fb1dcdc8b152f8",
+      "size": 1013
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees677ep1.rs",
+      "mode": "100644",
+      "sha": "68138616a98ee57d4d107e70f4aac3404841b585",
+      "size": 1023
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_ees_core.rs",
+      "mode": "100644",
+      "sha": "84bdb93541e6d53c811411bfc337d4385f98ba73",
+      "size": 53436
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_hps509.rs",
+      "mode": "100644",
+      "sha": "7c22412473ccd9c506d05e71648577a044c8faf0",
+      "size": 3376
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_hps677.rs",
+      "mode": "100644",
+      "sha": "e8eeefcbe8bb7bbac41a483fb8f7daa8e79918e6",
+      "size": 3084
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_hps821.rs",
+      "mode": "100644",
+      "sha": "676d56c2c1cf76d69db3558e53083f5f8868c78d",
+      "size": 3181
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_hrss701.rs",
+      "mode": "100644",
+      "sha": "e1ab2d4cd750a4e5c2d487bae3b8536eaafff84f",
+      "size": 8317
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_poly_mul.rs",
+      "mode": "100644",
+      "sha": "7b93d32933dee8368792a5c0a45dde42a05c1312",
+      "size": 7605
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/ntru_pqc_shared.rs",
+      "mode": "100644",
+      "sha": "5de40ebe8f916216c6209d6ecd59ea20cbd97c78",
+      "size": 65011
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/paillier.rs",
+      "mode": "100644",
+      "sha": "649a3b74909b94f854ff57898f9da7ce3d7f6143",
+      "size": 26127
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/primes.rs",
+      "mode": "100644",
+      "sha": "577b503e55df7cb51d1232ce9fe28a218c384fa7",
+      "size": 16109
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/rabin.rs",
+      "mode": "100644",
+      "sha": "4b7020ba85a7f454f27418aae246ea81fe0701be",
+      "size": 18010
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/rsa.rs",
+      "mode": "100644",
+      "sha": "f94b9f15fb4344fc1b07f6f6118fd87b45d5c800",
+      "size": 13131
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/rsa_io.rs",
+      "mode": "100644",
+      "sha": "ad4f7dd5787f3755f2c11b8b79338fc6f1376f88",
+      "size": 18161
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/rsa_pkcs1.rs",
+      "mode": "100644",
+      "sha": "5bbef758baa5e4e42ceeee0b4d1aabe1fdb4fb6b",
+      "size": 21400
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/schmidt_samoa.rs",
+      "mode": "100644",
+      "sha": "337639a96518c5b0ccb5f70a59650fc8640a1d0c",
+      "size": 15039
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/x25519.rs",
+      "mode": "100644",
+      "sha": "49694dff45b9755af6d4e23e88ecbfb409be8ba3",
+      "size": 20355
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/public_key/x448.rs",
+      "mode": "100644",
+      "sha": "fee3bc0c379e82514de40ed4db76e1cb2f57bf9b",
+      "size": 19299
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/scrub.rs",
+      "mode": "100644",
+      "sha": "016e0158927d277af35e0c05487f4dde43092cfe",
+      "size": 9244
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/src/test_utils.rs",
+      "mode": "100644",
+      "sha": "8b5930664c733d640bac52700680d1fc491e8746",
+      "size": 1601
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/tests/manual_examples.rs",
+      "mode": "100644",
+      "sha": "71cca8d06c503aa978b811c1741fe01bf08d5e2f",
+      "size": 15401
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/tests/vectors/ml_dsa_fips204_subset.txt",
+      "mode": "100644",
+      "sha": "7f84ece9077b1ad894a7983b259faaa4b89cb7b9",
+      "size": 16784
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/tests/vectors/ml_dsa_ref_zetas.txt",
+      "mode": "100644",
+      "sha": "4f26716908ce455a01a69b182f15fdf2963c2f86",
+      "size": 2269
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/tests/vectors/ml_kem_fips203_subset.txt",
+      "mode": "100644",
+      "sha": "7305af1cef5d0df406a936e7e0d3d5df93655a3d",
+      "size": 10101
+    },
+    {
+      "path": "third_party/cryptography-rs-0.6.2-nostd/tests/vectors/ml_kem_ref_zetas.txt",
+      "mode": "100644",
+      "sha": "a4f72bc7c6cf9a8498a320a15703aa9ba31e0294",
+      "size": 782
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/.cargo-ok",
+      "mode": "100755",
+      "sha": "5f8b795830acbab5961c1a28c76a7916c9631493",
+      "size": 7
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/.cargo_vcs_info.json",
+      "mode": "100755",
+      "sha": "815277085fb140e89268826e8aeef86f73d88dd6",
+      "size": 74
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/Cargo.toml",
+      "mode": "100755",
+      "sha": "7e533aa132cacd850de7dc8773d84230b2ebe755",
+      "size": 1444
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/Cargo.toml.orig",
+      "mode": "100755",
+      "sha": "2c57f23d791cc6fd128b5db1d401336ea72f10e4",
+      "size": 889
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/VENDORED.md",
+      "mode": "100644",
+      "sha": "32448fbdc8f4dacdc7559893f6b8f91bb6842ed5",
+      "size": 2920
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/readme.md",
+      "mode": "100755",
+      "sha": "3898e99728585f2ad46d14ac1b7e153e13a611de",
+      "size": 3448
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/resources/bear.png",
+      "mode": "100755",
+      "sha": "ad0e7b7d9b264a9d5a9c19ea6e9da4e3c543f9b3",
+      "size": 202097
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/constants.rs",
+      "mode": "100755",
+      "sha": "e288f27c26daae31050756276b3df840785cfd74",
+      "size": 290
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/edwards/affine.rs",
+      "mode": "100755",
+      "sha": "837146125fa80903a037a0ac5246300e263d29fe",
+      "size": 674
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/edwards/extended.rs",
+      "mode": "100755",
+      "sha": "037dbd189e0fe39293ffcaaa4fefa6946985d8ae",
+      "size": 12949
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/edwards/mod.rs",
+      "mode": "100755",
+      "sha": "c787904f95ea19fbe2f939c4f8a877d76e0b7120",
+      "size": 1224
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/mod.rs",
+      "mode": "100755",
+      "sha": "127057caa7da13437374464343dd121beb5ac910",
+      "size": 160
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/montgomery/mod.rs",
+      "mode": "100755",
+      "sha": "b1101da94579381b384fe148c13ff733f6b09f3d",
+      "size": 142
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/montgomery/montgomery.rs",
+      "mode": "100755",
+      "sha": "897cf49afeea19a76a2c581921d620d0dd4a7ce9",
+      "size": 7594
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/scalar_mul/double_and_add.rs",
+      "mode": "100755",
+      "sha": "49c228c0a8cf5589f25ff91d4bc68a4a37f7c053",
+      "size": 782
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/scalar_mul/double_base.rs",
+      "mode": "100755",
+      "sha": "6b2921fb7e4c10b3b2d1f63b6a3e36286e3de168",
+      "size": 569
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/scalar_mul/mod.rs",
+      "mode": "100755",
+      "sha": "663ea0c018dbae3b3fc18c4190ddf7eefdd0585b",
+      "size": 257
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/scalar_mul/variable_base.rs",
+      "mode": "100755",
+      "sha": "b28080d7f8efad88a524ba14d2b7a5bb6a3ac883",
+      "size": 2572
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/scalar_mul/window/mod.rs",
+      "mode": "100755",
+      "sha": "80d597f5a8c70650caf3a88112c9ddfb3661a68c",
+      "size": 14
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/scalar_mul/window/wnaf/mod.rs",
+      "mode": "100755",
+      "sha": "698eed541909a98d742f2c8f522ee58a1821d49a",
+      "size": 1507
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/twedwards/affine.rs",
+      "mode": "100755",
+      "sha": "27207384aeba271ccb50af4fff6996f541ee8415",
+      "size": 4698
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/twedwards/extended.rs",
+      "mode": "100755",
+      "sha": "5f3bcb9c429485e082cdc10ecc927cd44a82b53e",
+      "size": 7734
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/twedwards/extensible.rs",
+      "mode": "100755",
+      "sha": "f982376d41d16902d6fae85840d7382ec0766d66",
+      "size": 5666
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/twedwards/mod.rs",
+      "mode": "100755",
+      "sha": "fa4e4f0efcafc934ca6d569a0030f6c861a23e15",
+      "size": 420
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/curve/twedwards/projective.rs",
+      "mode": "100755",
+      "sha": "90ae49c2aeb9a5229ba3951168a0f098f9460268",
+      "size": 2403
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/decaf/decaf.rs",
+      "mode": "100755",
+      "sha": "15be93919bcb6f319294a9b348e82dafa86c5105",
+      "size": 12139
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/decaf/mod.rs",
+      "mode": "100755",
+      "sha": "c957195d551a2451912759bc7ac031a3fbe398aa",
+      "size": 183
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/fiat_u64/constants.rs",
+      "mode": "100755",
+      "sha": "f3f755d4b986261f378c9b24039f8fe92bd37830",
+      "size": 3836
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/fiat_u64/mod.rs",
+      "mode": "100755",
+      "sha": "d393039c8d301982a326070ff7d95ab1b32f1061",
+      "size": 78
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/fiat_u64/prime_field.rs",
+      "mode": "100755",
+      "sha": "cdd0b5b5ac825bfbb222827782b82452d7649f3e",
+      "size": 5611
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/mod.rs",
+      "mode": "100755",
+      "sha": "7e05550f7d047990004146be086aa6977efba656",
+      "size": 3471
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/scalar.rs",
+      "mode": "100755",
+      "sha": "d7ecc324b90cec7b39c4b043763b9b5f5af4784d",
+      "size": 14198
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/u32/constants.rs",
+      "mode": "100755",
+      "sha": "4c09533d75cbed7bff7219c8b9b1dd8c04222893",
+      "size": 3924
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/u32/karatsuba.rs",
+      "mode": "100755",
+      "sha": "52219189e0f23733aa98b004940834b8c9f8ba3f",
+      "size": 14073
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/u32/mod.rs",
+      "mode": "100755",
+      "sha": "405c7b68d2ea74e52f5a6a6f37ec843db03616f4",
+      "size": 94
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/field/u32/prime_field.rs",
+      "mode": "100755",
+      "sha": "96ea06228b7780db3e76d798068f87a7b6d36262",
+      "size": 14741
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/lib.rs",
+      "mode": "100755",
+      "sha": "f560032ddf3f62ad4e0ca2b9466d3ce33254b41f",
+      "size": 359
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/ristretto/constants.rs",
+      "mode": "100755",
+      "sha": "8b137891791fe96927ad78e64b0aad7bded08bdc",
+      "size": 1
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/ristretto/mod.rs",
+      "mode": "100755",
+      "sha": "5e6278c5aa8c9fb7945be8d919a66700a8f81d89",
+      "size": 150
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/ristretto/readme.md",
+      "mode": "100755",
+      "sha": "e5c53cee9db315fe6e0db3a2fa07e2b0a1f56d57",
+      "size": 20
+    },
+    {
+      "path": "third_party/ed448-goldilocks-0.7.2-fixed/src/ristretto/ristretto.rs",
+      "mode": "100755",
+      "sha": "b2ba97ffccf16a76072eab434365fe56288e8999",
+      "size": 1349
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/Cargo.lock",
+      "mode": "100755",
+      "sha": "9c5c1cc195168bf8fdd676dca7a7ef6c5dd9737c",
+      "size": 20434
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/Cargo.toml",
+      "mode": "100755",
+      "sha": "c8bcabcbe71f1cba0ef13d20b9646514cd587cda",
+      "size": 2748
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/Cargo.toml.orig",
+      "mode": "100755",
+      "sha": "265d01725c700889f32b54f9c0249b3a154ebd75",
+      "size": 1568
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/README.md",
+      "mode": "100755",
+      "sha": "c0ce4165ca995ad60eef9950c7bb2837896cb1ef",
+      "size": 1175
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/benches/lib.rs",
+      "mode": "100755",
+      "sha": "887d88f510811db7b916ebcc8dc7e0ce56775d25",
+      "size": 2313
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/src/backend/aarch64.rs",
+      "mode": "100755",
+      "sha": "f51f88f13b331b657921d4a02cdfd725ec595be7",
+      "size": 13155
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/src/backend/mod.rs",
+      "mode": "100755",
+      "sha": "97037394cd614e2b90332bd4fee03e5c8f9debe9",
+      "size": 5648
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/src/backend/soft.rs",
+      "mode": "100755",
+      "sha": "8cb478fee2bcf692369ddd4e104935bf644264be",
+      "size": 10476
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/src/backend/x86.rs",
+      "mode": "100755",
+      "sha": "6e7555cdb0df8835ee364c7d8bf571292ca9db0e",
+      "size": 7368
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/src/lib.rs",
+      "mode": "100755",
+      "sha": "7b924a3a7aebe5688a4f0aff78988776b7b7b517",
+      "size": 7028
+    },
+    {
+      "path": "third_party/snowv-0.1.0-fixed/src/rust_crypto.rs",
+      "mode": "100755",
+      "sha": "e246d3b96c3a06dd9dbafcab6e95be3d4dfdcf76",
+      "size": 3718
+    },
+    {
+      "path": "third_party/x448-0.6.0-nostd/.cargo-ok",
+      "mode": "100644",
+      "sha": "5f8b795830acbab5961c1a28c76a7916c9631493",
+      "size": 7
+    },
+    {
+      "path": "third_party/x448-0.6.0-nostd/.cargo_vcs_info.json",
+      "mode": "100644",
+      "sha": "4c3b983f148f11fd14dbe45ef99d76e4934fe594",
+      "size": 74
+    },
+    {
+      "path": "third_party/x448-0.6.0-nostd/Cargo.toml",
+      "mode": "100644",
+      "sha": "5793e984cf40513bf0374dcbf69a49aaf2b64c53",
+      "size": 1239
+    },
+    {
+      "path": "third_party/x448-0.6.0-nostd/Cargo.toml.orig",
+      "mode": "100644",
+      "sha": "2cbe206696f3371c37d784aabbaeb799930d7327",
+      "size": 849
+    },
+    {
+      "path": "third_party/x448-0.6.0-nostd/readme.md",
+      "mode": "100644",
+      "sha": "4e8128975a15f7e9eec0164381da1784a689ea1f",
+      "size": 3428
+    },
+    {
+      "path": "third_party/x448-0.6.0-nostd/src/lib.rs",
+      "mode": "100644",
+      "sha": "54089e986bef22aa7a2b3be97fd45d731526f7a2",
+      "size": 68
+    },
+    {
+      "path": "third_party/x448-0.6.0-nostd/src/x448.rs",
+      "mode": "100644",
+      "sha": "db566e9a62299fcde3faa56360f836b9636e08ed",
+      "size": 17265
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/.cargo-ok",
+      "mode": "100644",
+      "sha": "5f8b795830acbab5961c1a28c76a7916c9631493",
+      "size": 7
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/.cargo_vcs_info.json",
+      "mode": "100644",
+      "sha": "3536b02806b71e228a09c6bd7c6dd5fa7c516bd7",
+      "size": 94
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/.github/dependabot.yml",
+      "mode": "100644",
+      "sha": "e522013ad532d1a97bd9b6c45de59be79e92b89c",
+      "size": 571
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/.github/workflows/ci.yml",
+      "mode": "100644",
+      "sha": "aac5a001ee0736f802a3d1e15fa046e8ab9ea4ae",
+      "size": 1077
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/.github/workflows/publish.yml",
+      "mode": "100644",
+      "sha": "20c873f7f62177b24f3d5b601a4c68dc5d8f03af",
+      "size": 354
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/.gitignore",
+      "mode": "100644",
+      "sha": "da5846d016043d75c984ea416439042cb14e7a01",
+      "size": 23
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/CHANGELOG.md",
+      "mode": "100644",
+      "sha": "b5eb3270e1917ecbd8e0682c094f3dcfa084224f",
+      "size": 1326
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/CODE_OF_CONDUCT.md",
+      "mode": "100644",
+      "sha": "12765f869e79c10c20627650697063b263206031",
+      "size": 440
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/CONTRIBUTING.md",
+      "mode": "100644",
+      "sha": "e68315610be1fd0b3ac48a6764f67865df402394",
+      "size": 955
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/Cargo.lock",
+      "mode": "100644",
+      "sha": "306522d8f482530b5053bc6ec28ac7a8d08d99f7",
+      "size": 22499
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/Cargo.toml",
+      "mode": "100644",
+      "sha": "3cb694534f6ca4064d9f036acadf8c28177c5abb",
+      "size": 1440
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/Cargo.toml.orig",
+      "mode": "100644",
+      "sha": "bbb37bdbaa3223c75b69e71b52cf825381ed7d51",
+      "size": 662
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/LICENSE",
+      "mode": "100644",
+      "sha": "69ed5ef620548c86c2fe9cd682f1466cde46e8c1",
+      "size": 1062
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/README.md",
+      "mode": "100644",
+      "sha": "0aefc927f729915e04b729fb109d093f6a4fc2da",
+      "size": 2076
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/benches/zuc.rs",
+      "mode": "100644",
+      "sha": "602f144c15849cbf4b956bf69edd362444653e0d",
+      "size": 2907
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/justfile",
+      "mode": "100644",
+      "sha": "29e2e6a27bb154d8cbe0a6aa8e4493a38bf72f4c",
+      "size": 384
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/eea3/keystream.rs",
+      "mode": "100644",
+      "sha": "4a1a6d3788425bba1c3fa663577b6c5fa64826cd",
+      "size": 2361
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/eea3/stream_cipher.rs",
+      "mode": "100644",
+      "sha": "ce924835e13a15efc52ac1032ef7846a9531e75f",
+      "size": 11418
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/eia3/mac.rs",
+      "mode": "100644",
+      "sha": "05fb6bed84330d7f76cf46e0bb1a7c4c161cb819",
+      "size": 10654
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/internal/keystream.rs",
+      "mode": "100644",
+      "sha": "0b4a340d3c718cde5bde0a7fe57485a7b1d876b7",
+      "size": 82
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/internal/mac.rs",
+      "mode": "100644",
+      "sha": "ec8298543c3fff85f723656e8f1a2d732e2d2e95",
+      "size": 7667
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/internal/stream_cipher.rs",
+      "mode": "100644",
+      "sha": "ea3adf72772c37e9794bad24fcfc479a6aa5fca2",
+      "size": 658
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/internal/u256.rs",
+      "mode": "100644",
+      "sha": "f51958dbb3b5fb3d42db56e5987e170674504333",
+      "size": 960
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/internal/zuc.rs",
+      "mode": "100644",
+      "sha": "63df0aff81626e5c94ddd8e287f8106d189ef814",
+      "size": 6234
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/lib.rs",
+      "mode": "100644",
+      "sha": "420f12472498243b54a789330d8c035c621a7d31",
+      "size": 1869
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/zuc128/keystream.rs",
+      "mode": "100644",
+      "sha": "5ee02c8d61053ba59fc41d6fa2c93ba9d68f17f3",
+      "size": 8173
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/zuc128/mac.rs",
+      "mode": "100644",
+      "sha": "795211bd969022c2523333684219717812cba5ea",
+      "size": 2613
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/zuc128/stream_cipher.rs",
+      "mode": "100644",
+      "sha": "e82c808b41209fc86f3b49986471f9b84652a77f",
+      "size": 978
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/zuc256/keystream.rs",
+      "mode": "100644",
+      "sha": "6376531f32f2739b2f7017d70f9406b289c24e41",
+      "size": 6766
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/zuc256/mac.rs",
+      "mode": "100644",
+      "sha": "f96df5b9350f32f4582ae37a2a627f4e5e7cc937",
+      "size": 7565
+    },
+    {
+      "path": "third_party/zuc-0.4.1-nostd/src/zuc256/stream_cipher.rs",
+      "mode": "100644",
+      "sha": "80eb95921bd0e102d24db69da689292c38cf50dc",
+      "size": 237
+    },
+    {
+      "path": "tools/qemu/README.md",
+      "mode": "100644",
+      "sha": "d4fbf812c5a05601f8ba20422fe019f45782e4a3",
+      "size": 951
+    },
+    {
+      "path": "tools/qemu/create-virtual-usb.sh",
+      "mode": "100644",
+      "sha": "8da1dda60cc6fa95671e37b19ada4bce94dd72c5",
+      "size": 679
+    },
+    {
+      "path": "tools/qemu/qmp-usb-hotplug.sh",
+      "mode": "100644",
+      "sha": "38e682c7843260e5630f3ae27da720c5c6e5b622",
+      "size": 1561
+    },
+    {
+      "path": "tools/qemu/win11-dev-start.sh",
+      "mode": "100644",
+      "sha": "04adf458614cf912464282447be0c3d1123a9002",
+      "size": 1908
+    },
+    {
+      "path": "vbs/README.md",
+      "mode": "100644",
+      "sha": "945c6d8be8fc5c950e89798726b8154224879d56",
+      "size": 673
+    },
+    {
+      "path": "vbs/build-windows.ps1",
+      "mode": "100644",
+      "sha": "38783b55c715c2f2239a52461ae783278c991230",
+      "size": 3231
+    },
+    {
+      "path": "vbs/enclave/Cargo.lock",
+      "mode": "100644",
+      "sha": "0da88a3e6bba4e230a954ccdb4c60035a43dcedc",
+      "size": 27387
+    },
+    {
+      "path": "vbs/enclave/Cargo.toml",
+      "mode": "100644",
+      "sha": "3bb7ee64643baea833cdf7532dcb38957c45c1d9",
+      "size": 835
+    },
+    {
+      "path": "vbs/enclave/build.rs",
+      "mode": "100644",
+      "sha": "f946abac6b6b0c7e56242aee2ef31bb74dc603b4",
+      "size": 1517
+    },
+    {
+      "path": "vbs/enclave/src/lib.rs",
+      "mode": "100644",
+      "sha": "1ab635968e83036482a08b359e16afd407105a28",
+      "size": 199192
+    },
+    {
+      "path": "vbs/enclave/tuff_vbs_enclave.def",
+      "mode": "100644",
+      "sha": "44cbdc4a7b96806c9fb5e53aa4cd02040236ac04",
+      "size": 59
+    },
+    {
+      "path": "vbs/host/Cargo.lock",
+      "mode": "100644",
+      "sha": "f577b538744a348638d633e64902e5937acc07de",
+      "size": 624
+    },
+    {
+      "path": "vbs/host/Cargo.toml",
+      "mode": "100644",
+      "sha": "c11e2c43498d27a8a1989f876cf987357aa6061d",
+      "size": 329
+    },
+    {
+      "path": "vbs/host/src/lib.rs",
+      "mode": "100644",
+      "sha": "0e6995a099db6d4dcfaed83e9fd67bfd75d768c7",
+      "size": 43984
+    },
+    {
+      "path": "vbs/host/src/main.rs",
+      "mode": "100644",
+      "sha": "64556b403d0dcbaea2877e331d7f10d25dd3af8a",
+      "size": 13865
+    }
+  ],
+  "authority": "CSE-Mail is the complete CSE implementation and primary source for cryptography, memory-dump resistance and process integrity; CSE+TRUE is historical GPU execution asset source only.",
+  "validation": {
+    "source_tree_inventory": "VERIFIED",
+    "source_content_full_review": "NOT_RUN",
+    "submodule_checkout": "NOT_RUN",
+    "build": "NOT_RUN",
+    "gpu_integration": "NOT_RUN",
+    "asm_transcription": "OUT_OF_SCOPE"
+  }
+}

@@ -1,0 +1,3 @@
+[submodule "appendix/cosm-cse-mail"]
+	path = appendix/cosm-cse-mail
+	url = https://github.com/elementary-particles-Man/COSM-CSE-Mail.git
