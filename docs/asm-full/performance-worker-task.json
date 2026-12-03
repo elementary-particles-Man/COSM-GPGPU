@@ -1,0 +1,37 @@
+{
+  "WORK_ID": "COSM-GPGPU-ASM-FULL-001",
+  "ORDER_ID": "PERF-REFINE-20261203",
+  "MODE": "DIRECT_EXECUTION",
+  "RELAY": false,
+  "BRANCH": "import/cse-mail-20261203",
+  "SOURCE_MAIL": "b460347aa4623f129498754c665459f44e232e83",
+  "SOURCE_GPU_HISTORICAL": "4a4c210b18c5aa29663c36cd96db27be17e7ccf8",
+  "OBJECTIVE": "最大実効性能。Rust完成単位の全ASM転写、GPU適格全処理の実行。新仕様策定不要。",
+  "INVARIANTS": [
+    "CSE-Mailの同値性・メモリダンプ耐性・プロセス完全性",
+    "Rust正本を不変保存",
+    "CSE+TRUE GPU資産との比較・非破壊取り込み",
+    "完全決定論・Authority・DMA・回復",
+    "全体ASM化範囲を維持"
+  ],
+  "NEXT": [
+    "fetch branch, preserve local work, materialize pinned Mail submodule and verify tree",
+    "inventory prior local checkpoint, source functions, GPU paths and tests; no redundant LLM rereading",
+    "on target host run Rust baseline/KAT and stage-separated real GPU baseline; identify actual executed path, cold/warm and no fallback masquerade",
+    "import pinned CSE+TRUE GPU implementation as distinct reference; reconcile each unit to Mail oracle",
+    "isolate expensive shader creation, test independent pipelines and preserve quarantine; proceed with verified ready units",
+    "generate SPIR-V and disassembly; optimize actual hot integer kernels, native ISA and resident chain in parallel when contract fixed",
+    "run XOR probe on Zen3/NAVI33 host where supported; AVX512 probe on compatible host; compare Rust optimized baseline with same cleanup policy",
+    "use llm.asm pinned hardware implementation for Native smoke and ownership transfer",
+    "ledger every experiment; preserve raw evidence and checkpoint"
+  ],
+  "RESOURCE_POLICY": {
+    "local_llm_for_code": true,
+    "codex_remaining_preserve": true,
+    "silent_codex_substitution": false,
+    "external_new_spend": 0,
+    "relay": false
+  },
+  "DR": "docs/asm-full/DR-PERFORMANCE-REQUEST.md",
+  "REPORT": "JSON actual commands/exit codes/heads/evidence, distinct ASM and GPU migration coverage, hardware identity, raw samples, blockers and next task. No fake pass."
+}

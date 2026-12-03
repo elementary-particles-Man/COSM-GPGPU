@@ -1,0 +1,23 @@
+# COSM-GPGPU performance refinement — DR依頼書 (2026-12-03)
+
+目的: 完成したRust実装を機能・保護の正本とし、CPU/GPU双方の物理実行能力を最大限に引き出す。新たな製品仕様策定ではない。最終対象は全実行処理、数値ホットスポットに限定しない。CSE-Mail source b460347aa4623f129498754c665459f44e232e83; historical GPU CSE+TRUE feature/cosm-cse-radical-refactor-20261126 4a4c210b18c5aa29663c36cd96db27be17e7ccf8; llm.asm cb3d23cc96f0e5e1274bc9c92691125b34b912f4. Public DR must not receive private source, credentials, secret or customer data; use generic workload shape and public technical references. Repository-local analysis maps findings to private source.
+
+DR-01: Native GPU hardware execution. Reproduce the technology chain of llm.asm: UEFI ownership, firmware loading, PCI/MMIO, GMMU/GPUVM, queue/doorbell, DMA, completion, reset and multi-device isolation. Separate RTX3090 SM86 observed implementation from SM89/SM120, AMD RDNA3 gfx1102/NAVI33, CDNA gfx942, Intel Xe port work. Read actual source and vendor open modules, firmware interfaces, licenses and revision-specific ABI. Native driver + ISA pack, not dependence on CUDA. Identify safe IOMMU mapping/revoke, CPU/GPU handoff and zeroization. Return function-level transfer map, required hardware, minimum real smoke test, raw evidence and failure modes. ARM64 host portability separately.
+
+DR-02: Exact integer cryptographic kernel performance. 1280B/4096B units, 8 ordered layers, no approximation. Map AES/VAES, bitwise/rotate/shift, GF(2^n), hashes, stream, permutation, ECC field operations to x86-64 SIMD, SM86 SASS, RDNA3 VALU/SALU, CDNA and Xe. Compare bitslice/fixslice, register blocking, wave32/64, cooperative lane algorithms, GFNI/CLMUL, table-free options, latency versus throughput, register/LDS/scratch spill, constant-time and secret lifetime. No weaker cipher/rounds/key/format, no FP approximation. Provide executable microbenchmark methodology and KAT/differential requirements; distinguish instruction estimates from real counter evidence.
+
+DR-03: Resident runtime and bottlenecks. Stage-separated request, setup, H2D, submission, compute, completion, D2H, cleanup. N=1 immediate dispatch and naturally available batches only; no artificial wait. Pipeline-specific lazy readiness/quarantine, bounded command reuse, generation-pinned resident arena, 8-layer fusion versus dispatch sequencing, CPU/GPU crossover measured not guessed, VRAM pressure and fallback. Study pipeline compilation/ISA, especially large monolithic integer shader initialization. Historic NAVI33/RADV snapshot 2026-11-28 reports p3_08c initialization >60s before dispatch; do not call this current failure without retest. Compare compile-time cost and register/spill/occupancy with cold/warm p50/p95/p99, unit/s, joules/unit, error/recovery and full-chain bit equality. Include cache compatibility and integrity.
+
+DR-04: Tensor/KAIRO/general runtime. Cross-ISA SIMD/vector and exact data-layout, resident tensor chains, GPU preclassification non-authoritative, fixed-order reductions, integer/FP semantics exactly as current Rust contract. Separate FP math permitted by tensor oracle from bit-exact CSE. DMA ownership, request/completion queues, lock-free correctness, contention, NUMA, I/O and interrupt costs. Preserve full coverage objective.
+
+Public starting sources (discovery only; read full applicable primary source in DR):
+- https://github.com/alesha-pro/llm.asm/tree/cb3d23cc96f0e5e1274bc9c92691125b34b912f4/00-engine
+- https://github.com/NVIDIA/open-gpu-kernel-modules
+- https://github.com/llvm/llvm-project
+- https://gpuopen.com/learn/occupancy-explained/
+- https://rocm.blogs.amd.com/software-tools-optimization/amdgcn-isa/README.html
+- https://docs.vulkan.org/spec/latest/chapters/pipelines.html
+- https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_pipeline_creation_cache_control.html
+- https://docs.nvidia.com/cuda/archive/11.0/ampere-tuning-guide/index.html
+
+Every hypothesis: unique ID, source/commit/license, applicable target, physical reason, measured vs calculated status, expected limiting resource, code/experiment, comparison baseline, negative result and revisit conditions. Read existing 138 ledger and local physical cost ledger before adopting; don't copy LLM numeric speedups to crypto. Return machine-readable hypothesis ledger and ranked implementation tasks, not a generic survey. No performance threshold guessed as a product requirement. Optimize on actual Pareto frontier: latency, throughput, resources, energy, protection, recovery. Require strong compiler baselines and production path verification. DR may run independently; do not block experiments waiting for reports. This file is prepared, not a claim of submitted/completed external DR.
