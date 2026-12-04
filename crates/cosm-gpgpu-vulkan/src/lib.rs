@@ -186,6 +186,16 @@ pub struct VulkanBackendMetrics {
     pub quarantined_gpu_submissions: usize,
 }
 
+/// Counts successful Vulkan fence calls, not GPU execution or elapsed time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VulkanFenceReuseMetrics {
+    pub created: u64,
+    pub reset_for_reuse: u64,
+    pub reset_failed: u64,
+    pub cached: u64,
+    pub idle: bool,
+}
+
 pub struct VulkanBackend {
     config: VulkanBackendConfig,
     inner: Mutex<VulkanBackendInner>,
@@ -220,6 +230,9 @@ struct VulkanBackendInner {
     terminal_results: HashMap<SubmissionKey, VulkanTerminalRecord>,
     terminal_order: VecDeque<SubmissionKey>,
     metrics: VulkanBackendMetrics,
+    // Device-local ownership; never associated with an active submission.
+    idle_fence: Option<vk::Fence>,
+    fence_reuse_metrics: VulkanFenceReuseMetrics,
 }
 
 struct VulkanStoredSubmission {
@@ -455,6 +468,8 @@ impl VulkanBackend {
                 terminal_results: HashMap::new(),
                 terminal_order: VecDeque::new(),
                 metrics: VulkanBackendMetrics::default(),
+                idle_fence: None,
+                fence_reuse_metrics: VulkanFenceReuseMetrics::default(),
             }),
         }
     }
@@ -500,6 +515,14 @@ impl VulkanBackend {
         let mut inner = self.inner.lock();
         reap_quarantined(&mut inner);
         metrics_snapshot(&inner)
+    }
+
+    pub fn fence_reuse_metrics(&self) -> VulkanFenceReuseMetrics {
+        let inner = self.inner.lock();
+        VulkanFenceReuseMetrics {
+            idle: inner.idle_fence.is_some(),
+            ..inner.fence_reuse_metrics
+        }
     }
 
     fn try_init(
@@ -662,7 +685,7 @@ impl VulkanBackend {
                     handle
                 } else {
                     let timeout = effective_timeout(submission.timeout, self.config.submit_timeout);
-                    match self.try_submit(&inner, &submission, timeout) {
+                    match self.try_submit(&mut inner, &submission, timeout) {
                         Ok(stored) => {
                             let allocation_size = stored.allocation_size;
                             let key = handle_key(handle);
@@ -771,7 +794,7 @@ impl VulkanBackend {
 
     fn try_submit(
         &self,
-        inner: &VulkanBackendInner,
+        inner: &mut VulkanBackendInner,
         submission: &VulkanBatchSubmission,
         timeout: Duration,
     ) -> Result<VulkanStoredSubmission, SubmitError> {
@@ -902,8 +925,33 @@ impl VulkanBackend {
             device.end_command_buffer(pending.command_buffer)?;
         }
 
-        let fence_info = vk::FenceCreateInfo::builder();
-        pending.fence = unsafe { device.create_fence(&fence_info, None)? };
+        // Transfer ownership into the existing RAII guard before reset.
+        if let Some(fence) = inner.idle_fence.take() {
+            pending.fence = fence;
+            match unsafe { device.reset_fences(&[pending.fence]) } {
+                Ok(()) => {
+                    inner.fence_reuse_metrics.reset_for_reuse =
+                        inner.fence_reuse_metrics.reset_for_reuse.saturating_add(1);
+                }
+                Err(error) => {
+                    inner.fence_reuse_metrics.reset_failed =
+                        inner.fence_reuse_metrics.reset_failed.saturating_add(1);
+                    if error == vk::Result::ERROR_DEVICE_LOST {
+                        return Err(error.into());
+                    }
+                    // A previously completed fence with failed reset is discarded.
+                    // Retry allocation using the original path, never submit it.
+                    unsafe { device.destroy_fence(pending.fence, None) };
+                    pending.fence = vk::Fence::null();
+                }
+            }
+        }
+        if pending.fence == vk::Fence::null() {
+            let fence_info = vk::FenceCreateInfo::builder();
+            pending.fence = unsafe { device.create_fence(&fence_info, None)? };
+            inner.fence_reuse_metrics.created =
+                inner.fence_reuse_metrics.created.saturating_add(1);
+        }
         let command_buffers = [pending.command_buffer];
         let submit_info = [vk::SubmitInfo::builder().command_buffers(&command_buffers).build()];
         unsafe {
@@ -1294,10 +1342,20 @@ fn release_gpu_submission(
         return Err(submission);
     }
 
-    unsafe {
-        if submission.fence != vk::Fence::null() {
-            device.destroy_fence(submission.fence, None);
+    // Every release caller has observed fence completion. The existing
+    // zeroization failure return above precedes this ownership transfer.
+    // No buffer, memory, command or descriptor is retained.
+    if submission.fence != vk::Fence::null() {
+        if inner.state == VulkanBackendState::Ready && inner.idle_fence.is_none() {
+            inner.idle_fence = Some(submission.fence);
+            inner.fence_reuse_metrics.cached =
+                inner.fence_reuse_metrics.cached.saturating_add(1);
+        } else {
+            unsafe { device.destroy_fence(submission.fence, None) };
         }
+    }
+
+    unsafe {
         if submission.command_buffer != vk::CommandBuffer::null()
             && inner.command_pool != vk::CommandPool::null()
         {
@@ -1382,6 +1440,9 @@ impl Drop for VulkanBackendInner {
             }
 
             unsafe {
+                if let Some(fence) = self.idle_fence.take() {
+                    device.destroy_fence(fence, None);
+                }
                 if self.command_pool != vk::CommandPool::null() {
                     device.destroy_command_pool(self.command_pool, None);
                 }
@@ -1411,6 +1472,42 @@ unsafe impl Sync for VulkanBackend {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fence_cache_starts_empty() {
+        let backend = VulkanBackend::new(test_config());
+        assert_eq!(backend.fence_reuse_metrics(), VulkanFenceReuseMetrics::default());
+    }
+
+    // Explicit hardware run; this tests the lifecycle and counters, not output
+    // parity. Run canonical readback parity separately on the same device.
+    #[tokio::test]
+    #[ignore = "requires explicitly selected physical Vulkan device"]
+    async fn fence_reuse_physical_smoke() {
+        let backend = VulkanBackend::new(VulkanBackendConfig {
+            enable_vulkan: true,
+            ..test_config()
+        });
+        assert!(backend.initialize().compute_available);
+        for _ in 0..8 {
+            let mut request = submission(
+                VulkanWorkloadClass::AuditScan, 260, Some(vec![u32::MAX; 65]),
+            );
+            request.requires_zeroize = true;
+            let handle = backend.submit_batch(request);
+            let result = backend.wait_for_completion(handle).await;
+            assert_eq!(result.path, VulkanExecutionPath::Vulkan);
+            assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
+        }
+        let counters = backend.fence_reuse_metrics();
+        assert_eq!(counters.created, 1);
+        assert_eq!(counters.reset_for_reuse, 7);
+        assert_eq!(counters.reset_failed, 0);
+        assert_eq!(counters.cached, 8);
+        assert!(counters.idle);
+        assert_eq!(backend.metrics().completed_vulkan_submissions, 8);
+        assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
+    }
 
     fn test_config() -> VulkanBackendConfig {
         VulkanBackendConfig {
