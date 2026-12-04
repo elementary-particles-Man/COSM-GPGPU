@@ -1,0 +1,286 @@
+{
+  "schema": "cosm-gpgpu-final-dr-full-tune/1",
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "PERF-SPIRE-FINAL-DR-20261205-004",
+  "priority": "P0",
+  "reference_commit": "e9f10c1e67e4e843d71f7feb15788f1d20655b1d",
+  "reported_local_checkpoint": "c3d3a4a927b03989725262a229336f63ef02e982",
+  "source": {
+    "title": "COSM-GPGPU Deep Performance Blueprint",
+    "text": "Retrieved full textual content; external source repository was inaccessible to DR; figures not independently inspected. This dispatch is ADMIN synthesis, not original report.",
+    "reference_hardware": "Ryzen 7 5700X / RX 7600 XT gfx1102 / RADV Mesa 26.1.6, reported by worker, verify current."
+  },
+  "authority": {
+    "mail": "b460347aa4623f129498754c665459f44e232e83",
+    "gpu_assets": "4a4c210b18c5aa29663c36cd96db27be17e7ccf8",
+    "llm_asm": "cb3d23cc96f0e5e1274bc9c92691125b34b912f4",
+    "rule": "Rust complete units are unchanged functional/security oracle; complete unfinished Rust per unit before ASM. All eligible GPU execution, no new product specification."
+  },
+  "delta_hypotheses": [
+    {
+      "id": "DRF-H01",
+      "source": "H-01",
+      "status": "EXTERNAL_NEGATIVE_REFERENCE",
+      "action": "Separate baremetal ownership/TCB benefits from kernel throughput; preserve baremetal goal."
+    },
+    {
+      "id": "DRF-H02",
+      "source": "H-02",
+      "status": "LLVM_SOURCE_CORROBORATED_MODEL",
+      "action": "Replace old gfx1102 1536/24/96 model with 1024/16/64 Wave32 model; validate driver actual. See tools/refinement/physical_tune_model.py."
+    },
+    {
+      "id": "DRF-H03",
+      "source": "H-03",
+      "status": "LINUX_MANPAGE_CORROBORATED; VBS_REPORT_REFERENCE",
+      "action": "Protected-region DMA boundary; existing Mail contract, not plaintext staging authorization."
+    },
+    {
+      "id": "DRF-H04",
+      "source": "H-04",
+      "status": "CANDIDATE_CAUSE_UNVERIFIED_ON_SOURCE",
+      "action": "Locate actual large shader compile cause, do not assume all shaders use mega-switch."
+    },
+    {
+      "id": "DRF-H05",
+      "source": "H-05",
+      "status": "CALCULATED_HYPOTHESIS",
+      "action": "Compare family specialization and resident eight-pass against partial/full fusion; cache residency measured not promised."
+    },
+    {
+      "id": "DRF-H06",
+      "source": "H-06",
+      "status": "MODEL_ONLY",
+      "action": "Measure stage costs and actual single-unit/parallel throughput separately; no forced CPU policy."
+    },
+    {
+      "id": "DRF-H07",
+      "source": "H-07",
+      "status": "EXTERNAL_REFERENCE_AND_MODEL",
+      "action": "Measure Vulkan, direct queue and persistent ring full completion, not just doorbell."
+    },
+    {
+      "id": "DRF-H08",
+      "source": "H-08",
+      "status": "EXTERNAL_HAZARD_REFERENCE",
+      "action": "Static and actual SASS hazard validation per architecture; never deploy unverified native code."
+    },
+    {
+      "id": "DRF-H09",
+      "source": "H-09",
+      "status": "EXTERNAL_REGRESSION_REFERENCE",
+      "action": "A/B compiler, driver, cache versions; no global downgrade of existing Naga."
+    },
+    {
+      "id": "DRF-H10",
+      "source": "H-10",
+      "status": "EXTERNAL_PACKET_CLASSIFICATION_REFERENCE",
+      "action": "Benchmark bit vectors/subgroup compaction against exact KAIRO/AEGIS oracle and stable ordering."
+    }
+  ],
+  "primary_verification_refs": [
+    "https://reviews.llvm.org/D134522",
+    "https://github.com/llvm/llvm-project/blob/a86b58566a2581160938db41fa258ff84457b80c/llvm/lib/TargetParser/AMDGPUTargetParser.cpp",
+    "https://man7.org/linux/man-pages/man2/memfd_secret.2.html",
+    "https://docs.vulkan.org/refpages/latest/refpages/source/VkPipelineCreateFlagBits.html",
+    "https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDevicePipelineCreationCacheControlFeatures.html"
+  ],
+  "tasks": [
+    {
+      "id": "FT-00",
+      "priority": "P0",
+      "depends": [],
+      "scope": "ACTUAL_EXECUTION_AND_CHECKPOINT",
+      "actions": [
+        "Inspect local HEAD and status; preserve c3d3a4a and any later H01-R1/G01 work. Fetch the new instruction branch only; do not reset or overwrite local changes.",
+        "Confirm compiled crate root and module graph with cargo metadata and actual build; canonical remote crates/cosm-gpgpu-vulkan/src/lib.rs, host_runtime.rs detached in pinned snapshot; carry over prior stage telemetry to actual path if not already done.",
+        "Recheck actual GPU, gfx1102, driver RADV Mesa 26.1.6 and available isolated .scratch toolchain; use current actual evidence instead of historic values.",
+        "Finish G01-SMOKE: actual readback before wipe, wrapping increment oracle including zero/overflow/unaligned group length, fence and real device. Preserve previous negative result: increment arithmetic minimal. Do not silently count fallback.",
+        "Run physical_tune_model.py selftest; capture real per-stage baseline, raw p50/p95/p99/max and resource counters; record compiler/driver hashes."
+      ],
+      "accept": "Each compiled execution route and actual test evidence recorded. If hardware unavailable mark NOT_RUN. Other independent work continues."
+    },
+    {
+      "id": "FT-01",
+      "priority": "P0",
+      "depends": [
+        "FT-00:actual host path"
+      ],
+      "scope": "PROTECTION_AND_RESOURCE_LIFECYCLE",
+      "actions": [
+        "Map Mail protected execution and OS GPU ownership to exact code, not DR's guessed policy. Master/derived material lifetimes, staging authorization, wipe, revocation and interrupt/reset cleanup. No direct pinning of memfd_secret or VTL1 protected memory through ordinary DMA.",
+        "Use existing masking/prepared-state contract; avoid introducing a new plaintext/key staging route. Verify equivalent security before processing secrets on GPU; if unverified run only public synthetic data.",
+        "Maintain deterministic output, error/Authority semantics, immediate N=1 and full GPU eligibility. Test invalid keys and cleanup without changing cryptographic semantics.",
+        "Validate cache/firmware authenticity with existing trust roots; digest alone is not signature. Do not expose private Mail source to public repo or external services."
+      ],
+      "accept": "No downgrade of existing protection; negative tests for stale handles, timeout, unauthorized DMA, failed cleanup, reuse and quarantine. Distinguish candidate security claims from proven."
+    },
+    {
+      "id": "FT-02",
+      "priority": "P0",
+      "depends": [
+        "FT-00:physical smoke for measured acceptance"
+      ],
+      "scope": "CANONICAL_VULKAN_RESOURCE_REUSE",
+      "actions": [
+        "Start from actual lib.rs try_submit, release_gpu_submission, reap_quarantined, retire_submission, wait_for_completion. Existing Rust ownership/terminal records/budgets remain authoritative; use local telemetry checkpoint.",
+        "Implement bounded per-device reusable allocation, descriptors, commands and fence resources in small Rust units. Retire only after proven completion and required scrub. Enforce original byte and in-flight limits including quarantined resources; never return unverified resources to pool.",
+        "Feature-probe BDA, descriptor reuse, timeline semaphore, indirect/pre-recorded commands separately; preserve portable path. Verify device loss, timeout and partial allocation rollback.",
+        "Compare original and candidate cold/warm allocation, submit, actual device compute, completion and cleanup with same semantics and payload; eliminate steady-state avoidable allocation/copy/recording overhead."
+      ],
+      "accept": "Physical parity; no lifetime regressions; raw stage measurements; adopt only validated performance improvement; no hard-coded 33us or 113us target."
+    },
+    {
+      "id": "FT-03",
+      "priority": "P0",
+      "depends": [
+        "FT-00:authorized historical GPU source"
+      ],
+      "scope": "CSE_PIPELINE_COMPILE_EXPLOSION",
+      "actions": [
+        "Map actual Mail catalog and historical CSE+TRUE 4a4c210b18c5aa29663c36cd96db27be17e7ccf8 GPU assets per primitive/construction. Inventory actual shader files and exact p3_08c failure reproduction; historical timeout is not current evidence.",
+        "Measure per-pipeline compile cold/warm, SPIR-V size/control flow, native VGPR/SGPR/LDS/scratch and compiler versions. Keep Naga build pipeline intact until alternatives are tested; shaderc 2023.8 is A/B candidate, not forced global replacement.",
+        "Split only verified monolithic compile bottlenecks into bounded family/specialized pipelines. Derive family count from actual implementations; maintain all 256 catalog IDs and exact results, no guessed uniform implementation.",
+        "Pipeline cache compatibility by vendor/device/UUID/driver/shader hash/layout/specialization/generation; supported compile-required flag and cache misses explicit. Background compiler isolation with actual kill/containment for hung compiler; do not assume thread timeout cancels driver compile. Quarantine only affected pipeline."
+      ],
+      "accept": "Cold/warm reproduction and comparison; no synchronous surprise compile on verified ready path; preserve old pipeline until replacement passes real parity; no global service interruption claim without fault injection."
+    },
+    {
+      "id": "FT-04",
+      "priority": "P1",
+      "depends": [
+        "FT-01:secret boundary",
+        "FT-03:relevant ready pipelines"
+      ],
+      "scope": "CSE_RESIDENT_CHAIN",
+      "actions": [
+        "Compare existing GPU-resident separate kernels, 8 dispatch single command, partial fusion, full fusion only if actual chain stable and resource-safe. Preserve ordered algorithm IDs, prepared/masked keys, exact 1280/4096 bytes and key schedule.",
+        "Use ping-pong or in-place buffers according to actual alias contract. Zero intermediate H2D/D2H; record actual cache traffic and synchronization; do not equate VRAM residency with Infinity Cache residency.",
+        "Sweep natural workload sizes and total live working set including keys, state, concurrent workloads; 16MiB candidate only. No artificial waiting. N=1 GPU dispatch and full GPU catalog retained where existing contract permits.",
+        "Use measured stage model only for profiling CPU/GPU cost; never change placement policy based on DR's estimated crossover or CPU-only recommendation without user approval."
+      ],
+      "accept": "Real GPU per-primitive and full chain bit equality vs Mail, cleanup/failure checks, actual transfer bytes and execution identity."
+    },
+    {
+      "id": "FT-05",
+      "priority": "P1",
+      "depends": [
+        "FT-00:Spire actual route and CPU tools"
+      ],
+      "scope": "CPU_ASM_FULL_REFINEMENT",
+      "actions": [
+        "Use Spire existing endpoint/model via CODEX, one supported small symbol task at a time; no repeated identical request after timeout. Check guard semantics; do not bypass. Continue non-Spire work if blocked.",
+        "A01 existing XOR code: actual optimized Rust baseline with equal cleanup, fixed-length cases outside LLM prompt. Then independent residual add/mul/scale, dot/rmsnorm (preserve accumulation order), Q4 decode/matmul.",
+        "For completed Mail primitives, actual CPUID+XCR0 features, interleave VAES/AES-NI, CLMUL/GFNI/SHA/BMI2/ADX only where applicable; no FMA/rounding changes. Sweep interleave depths and register pressure, compare actual machine code. Zen2 PDEP avoidance conditional by actual CPU.",
+        "Complete all control/scalar paths too; optimized compiler ASM acceptable when best and verified. ARM64 NEON/SVE2 variable-length, MONAKA separate actual target."
+      ],
+      "accept": "Independent Rust oracle, ABI/clobber/secret lifetime, linked machine code and strongest release baseline. Record negative/equal candidates and rollback."
+    },
+    {
+      "id": "FT-06",
+      "priority": "P1",
+      "depends": [
+        "FT-00:GPU toolchain",
+        "FT-03:relevant CSE symbols for CSE work"
+      ],
+      "scope": "GPU_SPIRV_AND_NATIVE_ISA",
+      "actions": [
+        "Spire handles one independent ASM kernel; G01 reassemble existing optimal SPIR-V and preserve rollback. Map actual ISA/disassembly and use physical dispatch validation.",
+        "gfx1102 Wave32 model 1024 pool,16 granule,64 VGPR full register occupancy; sweep 32/48/64/80/96/112/128/160/192/256 as applicable; measure scratch, LDS, actual occupancy and critical path; no rigid cap. gfx1100/1101 separate 1536/24.",
+        "Use v_add3, v_alignbit, v_perm and appropriate VOPD or bitslice/fixslice only after exact instruction semantics/encoding and operand/constant-time verification. Never assume generic integer dual issue or that all S-boxes are affine.",
+        "Per target: AMD RDNA4/CDNA, NVIDIA SM86/89/120 with hazard checks, Intel Xe subgroup/GRF; actual supported capabilities, independent verification. Preserve SPIR-V portable path and all eligible kernels."
+      ],
+      "accept": "Actual executable code and physical parity per target, native disassembly and resource reports; unavailable devices remain UNVERIFIED."
+    },
+    {
+      "id": "FT-07",
+      "priority": "P1",
+      "depends": [
+        "FT-02:relevant resource ownership"
+      ],
+      "scope": "TENSOR_CODER_AND_KAIRO",
+      "actions": [
+        "Tensor: source appendix/cosm-coder/vulkan-runtime/src/portable_compute.rs execute_simple/execute/execute_subgroup/execute_cooperative_matrix; explicit resident generation handles, reuse weights, two-operation chain first, final readback only.",
+        "GEMM vs GEMV/DMMV, feature-queried cooperative matrix shape and subgroup, dequant fusion Q4_0/Q4_1 exact existing format/rounding; INT8/FP4/FAST_Q8 only if equivalent to current oracle, never quantize differently for speed.",
+        "KAIRO/AEGIS: actual packet fields/rules/ABI in appendix/cosm-kairo; compare SoA, bit-vector/range-tree, subgroup ballot and stable compaction with original result order. GPU output non-authoritative. Journal commit/duplicate/OutcomeUnknown semantics unchanged.",
+        "Keep inline/pre-driver path and GPU eligibility as existing design; no unilateral eBPF replacement or batching-only rule."
+      ],
+      "accept": "Real existing-oracle parity, transfer/copy counters, deterministic output and journal/recovery tests; actual end-to-end latency/throughput."
+    },
+    {
+      "id": "FT-08",
+      "priority": "P1",
+      "depends": [
+        "FT-00:available target",
+        "FT-01:ownership contract"
+      ],
+      "scope": "DIRECT_GPU_NATIVE_AND_BAREMETAL",
+      "actions": [
+        "Use llm.asm pinned cb3d23cc96f0e5e1274bc9c92691125b34b912f4 actual source, not report summaries. KFD user queue/doorbell test only on authorized isolated device through supported kernel interfaces, exact firmware/ABI/version. No blind MMIO or disabling IOMMU.",
+        "Separate hosted direct path, portable Vulkan, OS-native and UEFI/POST-to-normal integration; no hosted success counted as native. Minimal real dispatch/readback on each device before broader integration.",
+        "Measure host write, doorbell-to-start and full completion separately; RDNA4 external 150-500ns is not RX7600XT RTT. Verify DMA revocation/boot ownership transfer, reset, recovery and scrub; no TCB downgrade.",
+        "ARM64 host and NVIDIA/Intel GPU ports independently. Complete Rust reference for unfinished units before their ASM transcription, independently."
+      ],
+      "accept": "Actual Native execution and ownership/fault evidence for available targets, explicit gaps for others."
+    },
+    {
+      "id": "FT-09",
+      "priority": "P2",
+      "depends": [
+        "per-unit relevant oracle"
+      ],
+      "scope": "FULL_COVERAGE_AND_ITERATIVE_PHYSICAL_TUNE",
+      "actions": [
+        "Retain prior A0-A7 workstream IDs (final DR uses different labels, do not overwrite). Inventory every execution symbol, CPU/GPU eligibility and unfinished Rust separately. Full ASM coverage is not equal to GPU execution coverage.",
+        "Integrate earlier 138 ledger, first DR 16 hypotheses/10 negative entries and final DR H01-H10 with provenance. Do not duplicate or blindly relabel old records.",
+        "Deterministic parameter sweeps of register use, subgroup, workgroup, unroll, tiling, command/DMA reuse, cache and residency; record strongest compiler baseline and negative results. Evaluate Pareto on latency, throughput, energy, resources, safety and recovery.",
+        "Do not stop unrelated independent work on unavailable GPU/Spire/secret source. Report local blocker, preserve actual commits and advance runnable units."
+      ],
+      "accept": "All execution units accounted for, no silent omissions; independent acceptance against unchanged oracle. Do not declare full tune complete until actual physical acceptance and coverage are proven."
+    }
+  ],
+  "dispatch": {
+    "supervisor": "CODEX",
+    "asm_coder": "Spire via existing local route; no silent substitute",
+    "first": [
+      "FT-00 reconcile latest local work, do not redo completed steps",
+      "FT-02 first small resource lifecycle improvement after actual smoke evidence",
+      "FT-03 compile inventory on authorized local sources",
+      "FT-05/FT-06 small independent Spire units"
+    ],
+    "policy": "Autonomously continue runnable independent tasks; do not require user re-submission after each unit. Report actual commits/test/evidence; stop only specific blocked unit. No Relay, no new paid spend, no destructive git, no main merge, no secrets."
+  },
+  "model_tool": {
+    "path": "tools/refinement/physical_tune_model.py",
+    "git_blob": "efbdf0e9b59ede2a6aae72820fb5b492bf5d4b02",
+    "sha256": "13617a703fa5026215570e1232efff034731f7b43831be1e875c20df1627459b",
+    "selftest": "14/14 PASS on ADMIN Python; physical GPU NOT_RUN",
+    "use": [
+      "python3 tools/refinement/physical_tune_model.py selftest",
+      "python3 tools/refinement/physical_tune_model.py occupancy gfx1102 32 48 64 80 96 128 192 256",
+      "crossing command requires all measured stage-cost inputs; serial/ideal-overlap model only"
+    ]
+  },
+  "report": {
+    "fields": [
+      "WORK_ID",
+      "ORDER_ID",
+      "STATUS",
+      "ACTUAL_LOCAL_HEAD",
+      "IMPLEMENTED_UNITS",
+      "SPIRE_RESULTS",
+      "TESTS_AND_EXIT_CODES",
+      "PHYSICAL_DEVICE_EXECUTION",
+      "ORACLE_PARITY",
+      "RAW_STAGE_TIMINGS",
+      "REGISTER_AND_CACHE_COUNTERS",
+      "SECURITY_AND_RECOVERY",
+      "ASM_COVERAGE",
+      "GPU_COVERAGE",
+      "NEGATIVE_RESULTS",
+      "BLOCKERS",
+      "NEXT_RUNNABLE_UNITS"
+    ],
+    "rule": "No claim of full tune completion without physical tests; no synthetic or model data as real benchmark. Report missing metrics explicitly."
+  }
+}
