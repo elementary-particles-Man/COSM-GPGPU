@@ -1,0 +1,268 @@
+{
+  "schema": "cosm-gpgpu-refine-dispatch/1",
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "PERF-SPIRE-20261204-001",
+  "priority": "P0",
+  "repository": "https://github.com/elementary-particles-Man/COSM-GPGPU",
+  "branch": "import/cse-mail-20261203",
+  "reference_commit": "6aeb6b490e969a4e62eeb096178a028eb8e08d77",
+  "relay": false,
+  "objective": "Maximum real end-to-end performance on existing physical hardware. Completed Rust is immutable oracle; finish incomplete Rust units before their ASM transcription; independent completed units can proceed. Full CPU/GPU ASM and all GPU-eligible execution remain final objectives, not just hotspots.",
+  "roles": {
+    "CODEX": "Supervisor: source mapping, baseline, decomposition, integration, build/test, independent validation, checkpoint. Use Spire for ASM rather than spending CODEX budget on ASM generation.",
+    "Spire": "User-launched local ASM-specialized LLM; actual configured route only. CPU x86-64, SPIR-V Assembly, native GPU ISA, instruction scheduling, register allocation, candidate implementation. No invented tools.",
+    "Rust": "Existing authorized local coding route when available; CODEX integrates and validates."
+  },
+  "source_authority": {
+    "mail_commit": "b460347aa4623f129498754c665459f44e232e83",
+    "mail": "Complete CSE semantics/protection oracle. Private pinned submodule; no public disclosure.",
+    "historical_gpu_commit": "4a4c210b18c5aa29663c36cd96db27be17e7ccf8",
+    "historical_gpu": "Separate historical CSE+TRUE assets; reconcile to Mail.",
+    "llm_asm_commit": "cb3d23cc96f0e5e1274bc9c92691125b34b912f4",
+    "llm_asm": "Native implementation reference. SM86 observed; other ports independently verified.",
+    "dr": "COSM-GPGPU-ULTIMATE-REFINEMENT-DR-001: hypotheses and optimization mechanisms, not new product specifications."
+  },
+  "invariants": [
+    "Preserve Rust oracle, exact outputs/errors/ordering/ABI and determinism",
+    "Preserve Mail dump resistance, process integrity, protected key lifecycle, unit lengths 1280/4096 and ordered eight layers",
+    "Preserve Authority, DMA ownership, quarantine, isolation, recovery and fallback contracts",
+    "No artificial batching delay for CSE; no unapproved CPU-routing policy changes",
+    "No arbitrary model values as requirements; measure actual hardware",
+    "No compilation or CPU fallback counted as real GPU execution",
+    "Full ASM coverage and GPU migration coverage separate; no scope reduction"
+  ],
+  "resource_policy": {
+    "relay": false,
+    "new_paid_spend": false,
+    "main_merge": false,
+    "force_push": false,
+    "destructive_reset": false,
+    "preserve_local_work": true,
+    "silent_codex_substitution": false,
+    "no_repeated_full_repo_research": true,
+    "one_spire_task_per_independent_unit": true
+  },
+  "tasks": [
+    {
+      "id": "P0-00",
+      "rank": 0,
+      "owner": "CODEX",
+      "depends": [],
+      "paths": [
+        "docs/asm-full/CSE-MAIL-IMPORT.md",
+        "docs/asm-full/performance-worker-task.json",
+        "research/shared-knowledge/AGENTS.md",
+        "research/shared-knowledge/SKILLS.md",
+        "research/shared-knowledge/ledgers/upstream-138-hypotheses-full.md"
+      ],
+      "units": [
+        "Preserve local work. Verify actual HEAD/remote/checkpoint; fetch without destructive reset.",
+        "Locate already configured Spire invocation; run minimal ASM task through actual local route, record result; never invent route.",
+        "Verify actual CPU/GPU/PCIe/driver/compiler tools and baseline tests; pin exact source/linked compiler outputs.",
+        "Materialize Mail pinned submodule using existing authorization; do not block unrelated tasks on it.",
+        "Build incremental symbol/execution inventory; reuse existing ledger, avoid redundant research."
+      ],
+      "accept": "Record actual tests, hardware, tool availability, Spire path, and blockers; proceed on independent units."
+    },
+    {
+      "id": "P0-01",
+      "rank": 1,
+      "owner": "CODEX/local Rust + Spire for completed ASM units",
+      "depends": [
+        "P0-00:host baseline"
+      ],
+      "paths": [
+        "crates/cosm-gpgpu-vulkan/src/host_runtime.rs"
+      ],
+      "units": [
+        "H01: instrument try_submit_inner, cleanup_vulkan_submission, submit_batch, poll_completion and wait_for_completion. Stage timing and alloc/free/copy/submit/complete/scrub counters; current timing begins after queue submit.",
+        "H02: replace per-submit buffer/memory/command/descriptor/fence creation and destruction (lines 634-665,733-858) with bounded reusable per-device resources. Keep logical ranges, alignment, ownership, zeroization, timeout and failure rollback.",
+        "H03: reuse descriptor, command and fence only after completion; reduce lock duration; measure contention, cold/warm latency."
+      ],
+      "accept": "Existing tests + new reuse/fault/timeout tests. Real device before claiming GPU speedup."
+    },
+    {
+      "id": "P0-02",
+      "rank": 2,
+      "owner": "Spire implements; CODEX validates",
+      "depends": [
+        "P0-00:Spire+CPU tools"
+      ],
+      "paths": [
+        "asm/experiments/cse-xor/xor_unit.S",
+        "asm/experiments/cse-xor/probe.c",
+        "asm/experiments/cse-xor/EVIDENCE.md",
+        "appendix/cosm-coder/tensor-kernels/src/avx2_fma.rs"
+      ],
+      "units": [
+        "A01: XOR fixed-size 1280/4096 and unroll/alignment variants. Strong optimized Rust baseline and same cleanup; exact all-length/tail/canary tests. CPUID/XCR0 gate; no AVX512 if unsupported.",
+        "A02: one kernel per task: residual_add_f32, elementwise_mul_f32, scalar_scale_f32; exact existing FP semantics and validation.",
+        "A03: dot_product_f32 and rmsnorm_square_sum_f32; preserve sequential accumulation and existing FP semantics; no unapproved FMA/reassociation."
+      ],
+      "accept": "Separate commit and independent tests per candidate. Compare linked disassembly and raw timings. Retain negative outcomes."
+    },
+    {
+      "id": "P0-03",
+      "rank": 3,
+      "owner": "Spire implements; CODEX validates",
+      "depends": [
+        "P0-00:GPU tools and relevant baseline"
+      ],
+      "paths": [
+        "assets/shaders/increment_u32.spv",
+        "crates/cosm-gpgpu-vulkan/src/shader.spv",
+        "crates/cosm-gpgpu-core/src/lib.rs",
+        "appendix/cosm-coder/vulkan-runtime/src/portable_compute.rs"
+      ],
+      "units": [
+        "G01: disassemble increment_u32 SPIR-V, produce equivalent SPIR-V Assembly, preserve ABI/bounds/wrap, spirv-val and real dispatch vs Rust oracle; native disassembly where available.",
+        "G02: individual add/mul/scale shader kernels, optimized baseline and target-native ISA candidates, preserve FP oracle.",
+        "G03: explore actual device wave/workgroup/register/occupancy/scheduling with real counters; no assumed caps."
+      ],
+      "accept": "SPIR-V validation separate from actual GPU execution. Record device and actual output parity; other architectures independently UNVERIFIED."
+    },
+    {
+      "id": "P1-04",
+      "rank": 4,
+      "owner": "CODEX/local Rust + Spire",
+      "depends": [
+        "P0-00:appendix dependencies",
+        "P0-03:G01 only for physical GPU smoke"
+      ],
+      "paths": [
+        "appendix/cosm-coder/vulkan-runtime/src/portable_compute.rs",
+        "appendix/cosm-coder/vulkan-runtime/src/async_compute.rs",
+        "appendix/cosm-coder/tensor-kernels/src/avx2_fma.rs"
+      ],
+      "units": [
+        "T01: explicit resident buffers, generation and ownership; reuse immutable weights; upload changed data only.",
+        "T02: two-op chain first, eliminate intermediate staging/readback, correct barriers, preserve single-operation API.",
+        "T03: asynchronous slots/commands/DMA overlap; measure actual transfer bytes and sync cost.",
+        "T04: Q4_0/Q4_1 decode/matmul and GPU/CPU ISA fusion, exact formats and rounding."
+      ],
+      "accept": "Existing tensor oracle, no intermediate host transfers on tested chain, failure/release semantics, end-to-end evidence."
+    },
+    {
+      "id": "P1-05",
+      "rank": 5,
+      "owner": "CODEX/local Rust + Spire",
+      "depends": [
+        "P0-00:authorized Mail and historical GPU assets",
+        "P0-03:G01 only for physical GPU smoke"
+      ],
+      "paths": [
+        "appendix/cosm-cse-mail",
+        "CSE+TRUE pinned historical GPU assets"
+      ],
+      "units": [
+        "C01: map exact Mail catalog/constructions/8-layer semantics to historical GPU assets; never guess fixed roster; import separately.",
+        "C02: independent GPU primitives, compare Mail oracle, preserve masked/prepared material protection.",
+        "C03: native integer instructions; measure register/LDS layout, scheduling, spills, secret lifetime.",
+        "C04: resident ordered eight layers; test separate resident, partial and full fusion; eliminate intermediate CPU readback; preserve protection.",
+        "C05: cleanup, faults/reset, memory-dump resistance and process integrity; optimize after equivalent protection."
+      ],
+      "accept": "Bit equality primitive+chain, verified protection, actual execution, immediate N=1, no silent fallback. Independent completed units need not wait."
+    },
+    {
+      "id": "P1-06",
+      "rank": 6,
+      "owner": "CODEX/local Rust + Spire",
+      "depends": [
+        "P0-00:relevant Rust oracle"
+      ],
+      "paths": [
+        "appendix/cosm-kairo",
+        "crates/cosm-gpgpu-core/src/lib.rs",
+        "crates/cosm-gpgpu-vulkan/src/backend_resolver.rs",
+        "crates/cosm-gpgpu-vulkan/src/kernel_boundary.rs"
+      ],
+      "units": [
+        "K01: packet/batch layout and AEGIS preclassification, preserve non-authoritative output and validation.",
+        "K02: registry/resolver, request/completion, journal; preserve errors/order/ownership and durable state.",
+        "K03: full ASM transcription of completed control units, not excluded from scope."
+      ],
+      "accept": "End-to-end and forged-output/duplicate/recovery tests; actual execution where applicable."
+    },
+    {
+      "id": "P1-07",
+      "rank": 7,
+      "owner": "CODEX/local Rust + Spire",
+      "depends": [
+        "P0-00:available vendor tools/docs"
+      ],
+      "paths": [
+        "llm.asm 00-engine pinned reference",
+        "existing TUFF OS GPU kernel boundary"
+      ],
+      "units": [
+        "N01: map llm.asm functions to existing OS ABI; no duplicate ABI.",
+        "N02: device-specific PCI/BAR, signed firmware, GPUVM/IOMMU, queue/doorbell/DMA with isolated authorized hardware; no blind register writes.",
+        "N03: minimal physical native increment dispatch and independent readback, then resident runtime; unfinished units Rust first.",
+        "N04: POST/UEFI/kernel/normal ownership transfer; reset/quarantine; separate NVIDIA/AMD/Intel and ARM64 ports."
+      ],
+      "accept": "Physical native execution and lifecycle tests; no hosted fallback counted as native; unavailable targets do not block others."
+    },
+    {
+      "id": "P2-08",
+      "rank": 8,
+      "owner": "CODEX + Spire",
+      "depends": [
+        "per unit:relevant oracle and runtime"
+      ],
+      "paths": [
+        "all remaining execution sources"
+      ],
+      "units": [
+        "F01: finish full runtime inventory; transcribe all remaining completed CPU/GPU execution/control units.",
+        "F02: deterministic parameter sweeps, compare actual Pareto frontier; preserve negative evidence.",
+        "F03: full-chain physical metrics and recovery, exact contracts.",
+        "F04: independent acceptance, rollback and separate full ASM/GPU migration coverage."
+      ],
+      "accept": "No unexplained omissions; explicitly mark incomplete/unverified; final goal not narrowed."
+    }
+  ],
+  "first_dispatch": {
+    "start": "P0-00; then H01, A01, G01 independently as prerequisites permit. Do not wait for unrelated targets. First report after first independent unit or genuine blocker. Continue independent work if Spire/GPU/Mail unavailable.",
+    "spire_request_fields": [
+      "task ID",
+      "exact local HEAD + path + symbol + source body",
+      "actual ISA/ABI/hardware features",
+      "existing Rust oracle and validation",
+      "strongest available compiler-generated linked assembly/disassembly",
+      "candidate patch + instruction rationale + clobber and memory contract + reproduction",
+      "no semantic change or unsupported claims"
+    ]
+  },
+  "measurement_policy": [
+    "Separate setup/alloc/submit/compute/transfer/sync/cleanup and cold/warm latency; raw p50/p95/p99/max, throughput, cycles/instructions, register/spill, bytes, CPU/GPU utilization, energy where measurable, recovery.",
+    "Equivalent cleanup and workload in baseline/candidate. No process startup counted as kernel time. Do not presume handwritten ASM faster.",
+    "DR VGPR 96/120, VRAM 12-14GiB, occupancy 75%, 25ms epoch and crossover thresholds are hypotheses, not fixed requirements. Existing initial arena 256MiB remains until evidence-driven refinement.",
+    "Do not adopt DR shared-reference raw ring write without correct Rust interior mutability and device ordering; preserve existing ABI.",
+    "Register wipe alone does not prove dump resistance; validate interrupt/preemption and secret lifecycle.",
+    "Retain neutral/negative results and rollback; no unsupported PASS."
+  ],
+  "report": {
+    "format": "JSON",
+    "fields": [
+      "WORK_ID",
+      "ORDER_ID",
+      "STATUS",
+      "LOCAL_HEAD",
+      "REMOTE_BASE",
+      "HARDWARE",
+      "SPIRE_ACTUAL_ROUTE",
+      "TASK_RESULTS",
+      "CHANGED_FILES",
+      "COMMANDS_EXIT_CODES",
+      "ORACLE_RESULTS",
+      "RAW_METRICS",
+      "ASM_COVERAGE",
+      "GPU_COVERAGE",
+      "EVIDENCE_PATHS",
+      "NEGATIVE_RESULTS",
+      "BLOCKERS",
+      "NEXT_TASK"
+    ],
+    "rules": "Distinguish planned, implemented, compiled, executed, accepted. No secrets. Commit only authorized branch; do not merge main."
+  }
+}
