@@ -2355,6 +2355,113 @@ mod tests {
         }
     }
 
+    // Compare capacities beyond two useful sequential slots using multiple
+    // outstanding requests. Fence wait-all is a host-observed wave boundary,
+    // not a GPU timestamp. No production polling or synchronization change.
+    #[tokio::test]
+    #[ignore = "requires physical Vulkan device; emits outstanding-wave raw samples"]
+    async fn multipool_outstanding_timing_physical_sweep() {
+        const CAPACITIES: [usize; 8] = [0, 1, 2, 4, 8, 16, 32, 64];
+        const WIDTHS: [usize; 3] = [4, 16, 64];
+        const WAVES: usize = 11; // first cold, two warmup, eight measured
+        println!("FT02_WAVE_CSV,repeat,capacity,width,wave,phase,submit_wave_ns,wait_all_ns,first_submit_to_all_observed_ns,readback_oracle_ns,cleanup_wave_ns,alloc_delta,reuse_delta,record_delta,fence_create_delta,idle_sets,idle_fences,total_owned_bytes");
+        for repeat in 0..2 {
+            for offset in 0..CAPACITIES.len() {
+                let capacity = CAPACITIES[(offset + repeat) % CAPACITIES.len()];
+                for width in WIDTHS {
+                    let backend = VulkanBackend::with_idle_pool_capacity(VulkanBackendConfig {
+                        enable_vulkan: true,
+                        submit_timeout: Duration::from_millis(MAX_TIMEOUT_MS),
+                        ..test_config()
+                    }, capacity);
+                    assert!(backend.initialize().compute_available);
+                    // Do not include per-stage instrumentation overhead in
+                    // this independent host-observed throughput experiment.
+                    for wave in 0..WAVES {
+                        let before = backend.buffer_reuse_metrics();
+                        let before_cmd = backend.command_reuse_metrics();
+                        let before_fence = backend.fence_reuse_metrics();
+                        let prepared: Vec<_> = (0..width).map(|i| {
+                            let n = if i % 2 == 0 {320} else {1024};
+                            let input: Vec<u32> = (0..n).map(|j|
+                                (wave as u32).wrapping_mul(0x9e3779b9)
+                                    .wrapping_add((i as u32).wrapping_mul(4096))
+                                    .wrapping_add(j as u32)
+                            ).collect();
+                            let mut expected = input.clone();
+                            cosm_gpgpu_core::increment_u32_scalar(&mut expected);
+                            let mut request = submission(VulkanWorkloadClass::AuditScan, n * 4, Some(input));
+                            request.requires_zeroize = true;
+                            request.timeout = Duration::from_millis(MAX_TIMEOUT_MS);
+                            (request, expected)
+                        }).collect();
+                        let mut outstanding = Vec::with_capacity(width);
+                        let started = Instant::now();
+                        for (request, expected) in prepared {
+                            let handle = backend.submit_batch(request);
+                            assert_eq!(handle.path, VulkanExecutionPath::Vulkan);
+                            outstanding.push((handle, expected));
+                        }
+                        let submit_ns = started.elapsed().as_nanos();
+                        let wait_started = Instant::now();
+                        {
+                            let inner = backend.inner.lock();
+                            let mut fences = Vec::with_capacity(width);
+                            let mut deadline = Instant::now() + Duration::from_millis(MAX_TIMEOUT_MS);
+                            for (handle, _) in &outstanding {
+                                let stored = inner.submissions.get(&handle_key(*handle)).unwrap();
+                                assert!(!fences.contains(&stored.fence));
+                                fences.push(stored.fence);
+                                deadline = deadline.min(stored.deadline);
+                            }
+                            let remaining = deadline.saturating_duration_since(Instant::now());
+                            let timeout_ns = remaining.as_nanos().min(u64::MAX as u128) as u64;
+                            let device = inner.device.as_ref().unwrap();
+                            unsafe { device.wait_for_fences(&fences, true, timeout_ns) }.unwrap();
+                        }
+                        let wait_ns = wait_started.elapsed().as_nanos();
+                        let observed_ns = started.elapsed().as_nanos();
+                        let readback_started = Instant::now();
+                        for (handle, expected) in &outstanding {
+                            assert_eq!(backend.poll_completion(*handle), VulkanPollStatus::Completed);
+                            assert_completed_gpu_output(&backend, *handle, expected).await;
+                        }
+                        let readback_ns = readback_started.elapsed().as_nanos();
+                        let cleanup_started = Instant::now();
+                        for (handle, _) in outstanding.into_iter().rev() {
+                            assert_eq!(backend.wait_for_completion(handle).await.path, VulkanExecutionPath::Vulkan);
+                        }
+                        let cleanup_ns = cleanup_started.elapsed().as_nanos();
+                        let after = backend.buffer_reuse_metrics();
+                        let after_cmd = backend.command_reuse_metrics();
+                        let after_fence = backend.fence_reuse_metrics();
+                        let p = backend.idle_pool_metrics();
+                        assert_eq!(p.active_or_quarantined, 0);
+                        assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
+                        assert!(p.total_owned_bytes <= MAX_TOTAL_GPU_ALLOCATION_BYTES);
+                        assert!(p.idle_sets <= capacity && p.idle_fences <= capacity);
+                        let phase = if wave == 0 {"cold"} else if wave <= 2 {"warmup"} else {"warm"};
+                        println!("FT02_WAVE_CSV,{repeat},{capacity},{width},{wave},{phase},{submit_ns},{wait_ns},{observed_ns},{readback_ns},{cleanup_ns},{},{},{},{},{},{},{}",
+                            after.allocated_pairs - before.allocated_pairs,
+                            after.reused_pairs - before.reused_pairs,
+                            after_cmd.recorded_commands - before_cmd.recorded_commands,
+                            after_fence.created - before_fence.created,
+                            p.idle_sets, p.idle_fences, p.total_owned_bytes);
+                    }
+                    assert_eq!(backend.metrics().completed_vulkan_submissions, (width * WAVES) as u64);
+                    assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
+                    if capacity >= width {
+                        assert_eq!(backend.buffer_reuse_metrics().allocated_pairs, width as u64);
+                        assert_eq!(backend.command_reuse_metrics().recorded_commands, width as u64);
+                    }
+                    if capacity == 0 {
+                        assert_eq!(backend.buffer_reuse_metrics().reused_pairs, 0);
+                    }
+                }
+            }
+        }
+    }
+
     fn test_config() -> VulkanBackendConfig {
         VulkanBackendConfig {
             enable_vulkan: false,
