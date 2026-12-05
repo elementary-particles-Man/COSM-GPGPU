@@ -209,6 +209,16 @@ pub struct VulkanBufferReuseMetrics {
     pub total_owned_bytes: u64,
 }
 
+/// Counts successful descriptor set allocation, update and reuse calls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VulkanDescriptorReuseMetrics {
+    pub allocated_sets: u64,
+    pub updated_sets: u64,
+    pub reused_sets: u64,
+    pub cached_sets: u64,
+    pub idle: bool,
+}
+
 pub struct VulkanBackend {
     config: VulkanBackendConfig,
     inner: Mutex<VulkanBackendInner>,
@@ -249,9 +259,13 @@ struct VulkanBackendInner {
     // One device-local, fully scrubbed pair, never in submissions/quarantine.
     idle_buffer: Option<IdleBufferPair>,
     buffer_reuse_metrics: VulkanBufferReuseMetrics,
+    descriptor_reuse_metrics: VulkanDescriptorReuseMetrics,
 }
 
 struct IdleBufferPair {
+    // Binding 0 remains valid only while this exact buffer and range live.
+    descriptor_pool: vk::DescriptorPool,
+    descriptor_set: vk::DescriptorSet,
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
     payload_size: vk::DeviceSize,
@@ -261,6 +275,8 @@ struct IdleBufferPair {
 impl IdleBufferPair {
     fn destroy(self, device: &Device) {
         unsafe {
+            // Destroy the descriptor allocation before its bound buffer.
+            device.destroy_descriptor_pool(self.descriptor_pool, None);
             device.destroy_buffer(self.buffer, None);
             device.free_memory(self.memory, None);
         }
@@ -273,6 +289,7 @@ struct VulkanStoredSubmission {
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
     descriptor_pool: vk::DescriptorPool,
+    descriptor_set: vk::DescriptorSet,
     command_buffer: vk::CommandBuffer,
     allocation_size: vk::DeviceSize,
     payload_size: vk::DeviceSize,
@@ -400,6 +417,7 @@ struct PendingGpuResources<'a> {
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
     descriptor_pool: vk::DescriptorPool,
+    descriptor_set: vk::DescriptorSet,
     command_buffer: vk::CommandBuffer,
     allocation_size: vk::DeviceSize,
     payload_size: vk::DeviceSize,
@@ -416,6 +434,7 @@ impl<'a> PendingGpuResources<'a> {
             buffer: vk::Buffer::null(),
             memory: vk::DeviceMemory::null(),
             descriptor_pool: vk::DescriptorPool::null(),
+            descriptor_set: vk::DescriptorSet::null(),
             command_buffer: vk::CommandBuffer::null(),
             allocation_size: 0,
             payload_size: 0,
@@ -435,6 +454,7 @@ impl<'a> PendingGpuResources<'a> {
             buffer: self.buffer,
             memory: self.memory,
             descriptor_pool: self.descriptor_pool,
+            descriptor_set: self.descriptor_set,
             command_buffer: self.command_buffer,
             allocation_size: self.allocation_size,
             payload_size: self.payload_size,
@@ -508,6 +528,7 @@ impl VulkanBackend {
                 fence_reuse_metrics: VulkanFenceReuseMetrics::default(),
                 idle_buffer: None,
                 buffer_reuse_metrics: VulkanBufferReuseMetrics::default(),
+                descriptor_reuse_metrics: VulkanDescriptorReuseMetrics::default(),
             }),
         }
     }
@@ -570,6 +591,14 @@ impl VulkanBackend {
             idle_bytes,
             total_owned_bytes: inner.metrics.current_gpu_allocation_bytes.saturating_add(idle_bytes),
             ..inner.buffer_reuse_metrics
+        }
+    }
+
+    pub fn descriptor_reuse_metrics(&self) -> VulkanDescriptorReuseMetrics {
+        let inner = self.inner.lock();
+        VulkanDescriptorReuseMetrics {
+            idle: inner.idle_buffer.is_some(),
+            ..inner.descriptor_reuse_metrics
         }
     }
 
@@ -865,6 +894,8 @@ impl VulkanBackend {
                 // Existing RAII guard takes ownership before any fallible work.
                 pending.buffer = pair.buffer;
                 pending.memory = pair.memory;
+                pending.descriptor_pool = pair.descriptor_pool;
+                pending.descriptor_set = pair.descriptor_set;
                 pending.allocation_size = pair.allocation_size;
                 if inner.metrics.current_gpu_allocation_bytes
                     .checked_add(pending.allocation_size)
@@ -951,41 +982,52 @@ impl VulkanBackend {
             );
         }
 
-        let descriptor_pool_sizes = [vk::DescriptorPoolSize::builder()
-            .ty(vk::DescriptorType::STORAGE_BUFFER)
-            .descriptor_count(1)
-            .build()];
-        let descriptor_pool_info =
-            vk::DescriptorPoolCreateInfo::builder().max_sets(1).pool_sizes(&descriptor_pool_sizes);
-        pending.descriptor_pool =
-            unsafe { device.create_descriptor_pool(&descriptor_pool_info, None)? };
-        let layouts = [inner.descriptor_set_layout];
-        let descriptor_set_info = vk::DescriptorSetAllocateInfo::builder()
-            .descriptor_pool(pending.descriptor_pool)
-            .set_layouts(&layouts);
-        let descriptor_sets = unsafe { device.allocate_descriptor_sets(&descriptor_set_info)? };
-        let descriptor_set = *descriptor_sets
-            .first()
-            .ok_or(SubmitError::Contract("Vulkan returned no descriptor set"))?;
-        let descriptor_buffer_info = [vk::DescriptorBufferInfo::builder()
-            .buffer(pending.buffer)
-            .offset(0)
-            .range(payload_size)
-            .build()];
-        let descriptor_writes = [vk::WriteDescriptorSet::builder()
-            .dst_set(descriptor_set)
-            .dst_binding(0)
-            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-            .buffer_info(&descriptor_buffer_info)
-            .build()];
+        if pending.descriptor_set == vk::DescriptorSet::null() {
+            let descriptor_pool_sizes = [vk::DescriptorPoolSize::builder()
+                .ty(vk::DescriptorType::STORAGE_BUFFER)
+                .descriptor_count(1)
+                .build()];
+            let descriptor_pool_info =
+                vk::DescriptorPoolCreateInfo::builder().max_sets(1).pool_sizes(&descriptor_pool_sizes);
+            pending.descriptor_pool =
+                unsafe { device.create_descriptor_pool(&descriptor_pool_info, None)? };
+            let layouts = [inner.descriptor_set_layout];
+            let descriptor_set_info = vk::DescriptorSetAllocateInfo::builder()
+                .descriptor_pool(pending.descriptor_pool)
+                .set_layouts(&layouts);
+            let descriptor_sets = unsafe { device.allocate_descriptor_sets(&descriptor_set_info)? };
+            pending.descriptor_set = *descriptor_sets
+                .first()
+                .ok_or(SubmitError::Contract("Vulkan returned no descriptor set"))?;
+            inner.descriptor_reuse_metrics.allocated_sets =
+                inner.descriptor_reuse_metrics.allocated_sets.saturating_add(1);
+            let descriptor_buffer_info = [vk::DescriptorBufferInfo::builder()
+                .buffer(pending.buffer)
+                .offset(0)
+                .range(payload_size)
+                .build()];
+            let descriptor_writes = [vk::WriteDescriptorSet::builder()
+                .dst_set(pending.descriptor_set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(&descriptor_buffer_info)
+                .build()];
+            unsafe { device.update_descriptor_sets(&descriptor_writes, &[]) };
+            inner.descriptor_reuse_metrics.updated_sets =
+                inner.descriptor_reuse_metrics.updated_sets.saturating_add(1);
+        } else {
+            // Reused only with the exact same buffer, offset, range, layout
+            // and device, after completion and full allocation zeroization.
+            inner.descriptor_reuse_metrics.reused_sets =
+                inner.descriptor_reuse_metrics.reused_sets.saturating_add(1);
+        }
         unsafe {
-            device.update_descriptor_sets(&descriptor_writes, &[]);
             device.cmd_bind_descriptor_sets(
                 pending.command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
                 inner.pipeline_layout,
                 0,
-                &[descriptor_set],
+                &[pending.descriptor_set],
                 &[],
             );
         }
@@ -1421,7 +1463,7 @@ fn release_gpu_submission(
 
     // Every release caller has observed fence completion. The existing
     // zeroization failure return above precedes this ownership transfer.
-    // Command buffers and descriptors are still destroyed per submission.
+    // Command buffers are still destroyed per submission.
     if submission.fence != vk::Fence::null() {
         if inner.state == VulkanBackendState::Ready && inner.idle_fence.is_none() {
             inner.idle_fence = Some(submission.fence);
@@ -1438,9 +1480,6 @@ fn release_gpu_submission(
         {
             device.free_command_buffers(inner.command_pool, &[submission.command_buffer]);
         }
-        if submission.descriptor_pool != vk::DescriptorPool::null() {
-            device.destroy_descriptor_pool(submission.descriptor_pool, None);
-        }
     }
 
     // Only completed submissions which already passed the original full
@@ -1452,10 +1491,14 @@ fn release_gpu_submission(
         && submission.fence != vk::Fence::null()
         && submission.buffer != vk::Buffer::null()
         && submission.memory != vk::DeviceMemory::null()
+        && submission.descriptor_pool != vk::DescriptorPool::null()
+        && submission.descriptor_set != vk::DescriptorSet::null()
         && submission.payload_size != 0
         && submission.payload_size <= submission.allocation_size
     {
         inner.idle_buffer = Some(IdleBufferPair {
+            descriptor_pool: submission.descriptor_pool,
+            descriptor_set: submission.descriptor_set,
             buffer: submission.buffer,
             memory: submission.memory,
             payload_size: submission.payload_size,
@@ -1463,8 +1506,13 @@ fn release_gpu_submission(
         });
         inner.buffer_reuse_metrics.cached_pairs =
             inner.buffer_reuse_metrics.cached_pairs.saturating_add(1);
+        inner.descriptor_reuse_metrics.cached_sets =
+            inner.descriptor_reuse_metrics.cached_sets.saturating_add(1);
     } else {
         unsafe {
+            if submission.descriptor_pool != vk::DescriptorPool::null() {
+                device.destroy_descriptor_pool(submission.descriptor_pool, None);
+            }
             if submission.buffer != vk::Buffer::null() {
                 device.destroy_buffer(submission.buffer, None);
             }
@@ -1630,32 +1678,7 @@ mod tests {
         let mut request = submission(VulkanWorkloadClass::AuditScan, n * 4, Some(input));
         request.requires_zeroize = wipe;
         let handle = backend.submit_batch(request);
-        assert_eq!(handle.path, VulkanExecutionPath::Vulkan);
-        let until = Instant::now() + Duration::from_secs(5);
-        loop {
-            match backend.poll_completion(handle) {
-                VulkanPollStatus::Completed => break,
-                VulkanPollStatus::Pending if Instant::now() < until => {
-                    sleep(Duration::from_millis(1)).await;
-                }
-                status => panic!("GPU completion failed: {:?}", status),
-            }
-        }
-        let actual = {
-            let inner = backend.inner.lock();
-            let device = inner.device.as_ref().unwrap();
-            let stored = inner.submissions.get(&handle_key(handle)).unwrap();
-            let mapped = unsafe {
-                device.map_memory(stored.memory, 0, stored.payload_size, vk::MemoryMapFlags::empty())
-            }.unwrap();
-            let mut values = vec![0u32; n];
-            unsafe {
-                std::ptr::copy_nonoverlapping(mapped.cast::<u8>(), values.as_mut_ptr().cast::<u8>(), n * 4);
-                device.unmap_memory(stored.memory);
-            }
-            values
-        };
-        assert_eq!(actual, expected);
+        assert_completed_gpu_output(backend, handle, &expected).await;
         let result = backend.wait_for_completion(handle).await;
         assert_eq!(result.path, VulkanExecutionPath::Vulkan);
         assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
@@ -1709,6 +1732,135 @@ mod tests {
         assert_eq!(backend.metrics().completed_vulkan_submissions, 10);
     }
 
+    async fn assert_completed_gpu_output(
+        backend: &VulkanBackend, handle: VulkanBatchHandle, expected: &[u32],
+    ) {
+        let n = expected.len();
+        assert_eq!(handle.path, VulkanExecutionPath::Vulkan);
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            match backend.poll_completion(handle) {
+                VulkanPollStatus::Completed => break,
+                VulkanPollStatus::Pending if Instant::now() < until => {
+                    sleep(Duration::from_millis(1)).await;
+                }
+                status => panic!("GPU completion failed: {:?}", status),
+            }
+        }
+        let actual = {
+            let inner = backend.inner.lock();
+            let device = inner.device.as_ref().unwrap();
+            let stored = inner.submissions.get(&handle_key(handle)).unwrap();
+            let mapped = unsafe {
+                device.map_memory(stored.memory, 0, stored.payload_size, vk::MemoryMapFlags::empty())
+            }.unwrap();
+            let mut values = vec![0u32; n];
+            unsafe {
+                std::ptr::copy_nonoverlapping(mapped.cast::<u8>(), values.as_mut_ptr().cast::<u8>(), n * 4);
+                device.unmap_memory(stored.memory);
+            }
+            values
+        };
+        assert_eq!(actual.as_slice(), expected);
+    }
+
+    #[test]
+    fn descriptor_cache_starts_empty() {
+        let backend = VulkanBackend::new(test_config());
+        assert_eq!(backend.descriptor_reuse_metrics(), VulkanDescriptorReuseMetrics::default());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires explicitly selected physical Vulkan device"]
+    async fn descriptor_reuse_physical_smoke() {
+        let backend = VulkanBackend::new(VulkanBackendConfig {
+            enable_vulkan: true,
+            ..test_config()
+        });
+        assert!(backend.initialize().compute_available);
+        for i in 0..8 {
+            assert_buffer_reuse_dispatch(&backend, 65, u32::MAX.wrapping_sub(i), true).await;
+        }
+        let counters = backend.descriptor_reuse_metrics();
+        assert_eq!(counters.allocated_sets, 1);
+        assert_eq!(counters.updated_sets, 1);
+        assert_eq!(counters.reused_sets, 7);
+        assert_eq!(counters.cached_sets, 8);
+        assert!(counters.idle);
+        assert_buffer_reuse_dispatch(&backend, 67, 42, true).await;
+        assert_buffer_reuse_dispatch(&backend, 67, 123, false).await;
+        let counters = backend.descriptor_reuse_metrics();
+        assert_eq!(counters.allocated_sets, 3);
+        assert_eq!(counters.updated_sets, 3);
+        assert_eq!(counters.reused_sets, 7);
+        assert_eq!(counters.cached_sets, 9);
+        assert!(!counters.idle);
+    }
+
+    // Multiple outstanding submissions, including out-of-order retirement.
+    // This verifies resource identities and output, not simultaneous GPU execution.
+    #[tokio::test]
+    #[ignore = "requires explicitly selected physical Vulkan device"]
+    async fn descriptor_reuse_multiple_outstanding_physical_smoke() {
+        let backend = VulkanBackend::new(VulkanBackendConfig {
+            enable_vulkan: true,
+            ..test_config()
+        });
+        assert!(backend.initialize().compute_available);
+        let submit = |seed: u32| {
+            let input: Vec<u32> = (0..65).map(|i| seed.wrapping_add(i)).collect();
+            let mut expected = input.clone();
+            cosm_gpgpu_core::increment_u32_scalar(&mut expected);
+            let mut request = submission(VulkanWorkloadClass::AuditScan, 260, Some(input));
+            request.requires_zeroize = true;
+            let handle = backend.submit_batch(request);
+            assert_eq!(handle.path, VulkanExecutionPath::Vulkan);
+            (handle, expected)
+        };
+        let (a, expected_a) = submit(u32::MAX);
+        let (b, expected_b) = submit(123);
+        let (set_a, set_b, buffer_b) = {
+            let inner = backend.inner.lock();
+            let ra = inner.submissions.get(&handle_key(a)).unwrap();
+            let rb = inner.submissions.get(&handle_key(b)).unwrap();
+            assert_ne!(ra.descriptor_pool, rb.descriptor_pool);
+            assert_ne!(ra.descriptor_set, rb.descriptor_set);
+            assert_ne!(ra.buffer, rb.buffer);
+            assert_ne!(ra.memory, rb.memory);
+            assert_ne!(ra.fence, rb.fence);
+            assert!(inner.idle_buffer.is_none());
+            (ra.descriptor_set, rb.descriptor_set, rb.buffer)
+        };
+        assert_completed_gpu_output(&backend, b, &expected_b).await;
+        assert_eq!(backend.wait_for_completion(b).await.path, VulkanExecutionPath::Vulkan);
+        // A still owns its resources, even if the GPU already finished it.
+        let (c, expected_c) = submit(999);
+        {
+            let inner = backend.inner.lock();
+            let ra = inner.submissions.get(&handle_key(a)).unwrap();
+            let rc = inner.submissions.get(&handle_key(c)).unwrap();
+            assert_eq!(ra.descriptor_set, set_a);
+            assert_eq!(rc.descriptor_set, set_b);
+            assert_eq!(rc.buffer, buffer_b);
+            assert_ne!(ra.memory, rc.memory);
+            assert_ne!(ra.fence, rc.fence);
+        }
+        assert_completed_gpu_output(&backend, a, &expected_a).await;
+        assert_eq!(backend.wait_for_completion(a).await.path, VulkanExecutionPath::Vulkan);
+        assert_completed_gpu_output(&backend, c, &expected_c).await;
+        assert_eq!(backend.wait_for_completion(c).await.path, VulkanExecutionPath::Vulkan);
+        let counters = backend.descriptor_reuse_metrics();
+        assert_eq!(counters.allocated_sets, 2);
+        assert_eq!(counters.updated_sets, 2);
+        assert_eq!(counters.reused_sets, 1);
+        assert_eq!(counters.cached_sets, 2);
+        assert!(counters.idle);
+        assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
+        assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
+        assert_eq!(backend.metrics().completed_vulkan_submissions, 3);
+        assert!(backend.buffer_reuse_metrics().total_owned_bytes <= MAX_TOTAL_GPU_ALLOCATION_BYTES);
+    }
+
     fn test_config() -> VulkanBackendConfig {
         VulkanBackendConfig {
             enable_vulkan: false,
@@ -1739,6 +1891,7 @@ mod tests {
             buffer: vk::Buffer::null(),
             memory: vk::DeviceMemory::null(),
             descriptor_pool: vk::DescriptorPool::null(),
+            descriptor_set: vk::DescriptorSet::null(),
             command_buffer: vk::CommandBuffer::null(),
             allocation_size: 0,
             payload_size: 0,
