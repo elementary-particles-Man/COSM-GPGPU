@@ -219,6 +219,16 @@ pub struct VulkanDescriptorReuseMetrics {
     pub idle: bool,
 }
 
+/// Counts successful command allocations and recordings, and cache transfers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VulkanCommandReuseMetrics {
+    pub allocated_commands: u64,
+    pub recorded_commands: u64,
+    pub reused_commands: u64,
+    pub cached_commands: u64,
+    pub idle: bool,
+}
+
 pub struct VulkanBackend {
     config: VulkanBackendConfig,
     inner: Mutex<VulkanBackendInner>,
@@ -260,9 +270,13 @@ struct VulkanBackendInner {
     idle_buffer: Option<IdleBufferPair>,
     buffer_reuse_metrics: VulkanBufferReuseMetrics,
     descriptor_reuse_metrics: VulkanDescriptorReuseMetrics,
+    command_reuse_metrics: VulkanCommandReuseMetrics,
 }
 
 struct IdleBufferPair {
+    // Executable command references the exact descriptor/buffer/pipeline
+    // below. Never reset or re-record while cached or pending.
+    command_buffer: vk::CommandBuffer,
     // Binding 0 remains valid only while this exact buffer and range live.
     descriptor_pool: vk::DescriptorPool,
     descriptor_set: vk::DescriptorSet,
@@ -273,8 +287,10 @@ struct IdleBufferPair {
 }
 
 impl IdleBufferPair {
-    fn destroy(self, device: &Device) {
+    fn destroy(self, device: &Device, command_pool: vk::CommandPool) {
         unsafe {
+            // Free the executable command before anything it references.
+            device.free_command_buffers(command_pool, &[self.command_buffer]);
             // Destroy the descriptor allocation before its bound buffer.
             device.destroy_descriptor_pool(self.descriptor_pool, None);
             device.destroy_buffer(self.buffer, None);
@@ -529,6 +545,7 @@ impl VulkanBackend {
                 idle_buffer: None,
                 buffer_reuse_metrics: VulkanBufferReuseMetrics::default(),
                 descriptor_reuse_metrics: VulkanDescriptorReuseMetrics::default(),
+                command_reuse_metrics: VulkanCommandReuseMetrics::default(),
             }),
         }
     }
@@ -599,6 +616,14 @@ impl VulkanBackend {
         VulkanDescriptorReuseMetrics {
             idle: inner.idle_buffer.is_some(),
             ..inner.descriptor_reuse_metrics
+        }
+    }
+
+    pub fn command_reuse_metrics(&self) -> VulkanCommandReuseMetrics {
+        let inner = self.inner.lock();
+        VulkanCommandReuseMetrics {
+            idle: inner.idle_buffer.is_some(),
+            ..inner.command_reuse_metrics
         }
     }
 
@@ -896,6 +921,7 @@ impl VulkanBackend {
                 pending.memory = pair.memory;
                 pending.descriptor_pool = pair.descriptor_pool;
                 pending.descriptor_set = pair.descriptor_set;
+                pending.command_buffer = pair.command_buffer;
                 pending.allocation_size = pair.allocation_size;
                 if inner.metrics.current_gpu_allocation_bytes
                     .checked_add(pending.allocation_size)
@@ -906,7 +932,7 @@ impl VulkanBackend {
                 inner.buffer_reuse_metrics.reused_pairs =
                     inner.buffer_reuse_metrics.reused_pairs.saturating_add(1);
             } else {
-                pair.destroy(device);
+                pair.destroy(device, inner.command_pool);
                 inner.buffer_reuse_metrics.evicted_pairs =
                     inner.buffer_reuse_metrics.evicted_pairs.saturating_add(1);
             }
@@ -962,26 +988,6 @@ impl VulkanBackend {
             device.unmap_memory(pending.memory);
         }
 
-        let command_buffer_info = vk::CommandBufferAllocateInfo::builder()
-            .command_pool(inner.command_pool)
-            .level(vk::CommandBufferLevel::PRIMARY)
-            .command_buffer_count(1);
-        let command_buffers = unsafe { device.allocate_command_buffers(&command_buffer_info)? };
-        pending.command_buffer = *command_buffers
-            .first()
-            .ok_or(SubmitError::Contract("Vulkan returned no command buffer"))?;
-
-        let begin_info = vk::CommandBufferBeginInfo::builder()
-            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        unsafe {
-            device.begin_command_buffer(pending.command_buffer, &begin_info)?;
-            device.cmd_bind_pipeline(
-                pending.command_buffer,
-                vk::PipelineBindPoint::COMPUTE,
-                inner.compute_pipeline,
-            );
-        }
-
         if pending.descriptor_set == vk::DescriptorSet::null() {
             let descriptor_pool_sizes = [vk::DescriptorPoolSize::builder()
                 .ty(vk::DescriptorType::STORAGE_BUFFER)
@@ -1021,27 +1027,58 @@ impl VulkanBackend {
             inner.descriptor_reuse_metrics.reused_sets =
                 inner.descriptor_reuse_metrics.reused_sets.saturating_add(1);
         }
-        unsafe {
-            device.cmd_bind_descriptor_sets(
-                pending.command_buffer,
-                vk::PipelineBindPoint::COMPUTE,
-                inner.pipeline_layout,
-                0,
-                &[pending.descriptor_set],
-                &[],
-            );
-        }
+        if pending.command_buffer == vk::CommandBuffer::null() {
+            let command_buffer_info = vk::CommandBufferAllocateInfo::builder()
+                .command_pool(inner.command_pool)
+                .level(vk::CommandBufferLevel::PRIMARY)
+                .command_buffer_count(1);
+            let command_buffers = unsafe { device.allocate_command_buffers(&command_buffer_info)? };
+            pending.command_buffer = *command_buffers
+                .first()
+                .ok_or(SubmitError::Contract("Vulkan returned no command buffer"))?;
+            inner.command_reuse_metrics.allocated_commands =
+                inner.command_reuse_metrics.allocated_commands.saturating_add(1);
+            let begin_info = vk::CommandBufferBeginInfo::builder()
+                .flags(vk::CommandBufferUsageFlags::empty());
+            unsafe {
+                device.begin_command_buffer(pending.command_buffer, &begin_info)?;
+                device.cmd_bind_pipeline(
+                    pending.command_buffer,
+                    vk::PipelineBindPoint::COMPUTE,
+                    inner.compute_pipeline,
+                );
+            }
+            unsafe {
+                device.cmd_bind_descriptor_sets(
+                    pending.command_buffer,
+                    vk::PipelineBindPoint::COMPUTE,
+                    inner.pipeline_layout,
+                    0,
+                    &[pending.descriptor_set],
+                    &[],
+                );
+            }
 
-        let element_count = submission.payload_len / std::mem::size_of::<u32>();
-        let group_count = element_count
-            .checked_add(63)
-            .ok_or(SubmitError::Contract("dispatch group count overflow"))?
-            / 64;
-        let group_count = u32::try_from(group_count)
-            .map_err(|_| SubmitError::Contract("dispatch group count exceeds u32"))?;
-        unsafe {
-            device.cmd_dispatch(pending.command_buffer, group_count, 1, 1);
-            device.end_command_buffer(pending.command_buffer)?;
+            let element_count = submission.payload_len / std::mem::size_of::<u32>();
+            let group_count = element_count
+                .checked_add(63)
+                .ok_or(SubmitError::Contract("dispatch group count overflow"))?
+                / 64;
+            let group_count = u32::try_from(group_count)
+                .map_err(|_| SubmitError::Contract("dispatch group count exceeds u32"))?;
+            unsafe {
+                device.cmd_dispatch(pending.command_buffer, group_count, 1, 1);
+                device.end_command_buffer(pending.command_buffer)?;
+            }
+            inner.command_reuse_metrics.recorded_commands =
+                inner.command_reuse_metrics.recorded_commands.saturating_add(1);
+        } else {
+            // The cache transfers the entire immutable binding/dispatch
+            // tuple. Same payload size implies the same dispatch geometry.
+            // Queue completion was verified before release; no simultaneous
+            // use, reset, descriptor update or re-recording is necessary.
+            inner.command_reuse_metrics.reused_commands =
+                inner.command_reuse_metrics.reused_commands.saturating_add(1);
         }
 
         // Transfer ownership into the existing RAII guard before reset.
@@ -1463,7 +1500,7 @@ fn release_gpu_submission(
 
     // Every release caller has observed fence completion. The existing
     // zeroization failure return above precedes this ownership transfer.
-    // Command buffers are still destroyed per submission.
+    // Reusable command and binding resources move together after cleanup.
     if submission.fence != vk::Fence::null() {
         if inner.state == VulkanBackendState::Ready && inner.idle_fence.is_none() {
             inner.idle_fence = Some(submission.fence);
@@ -1471,14 +1508,6 @@ fn release_gpu_submission(
                 inner.fence_reuse_metrics.cached.saturating_add(1);
         } else {
             unsafe { device.destroy_fence(submission.fence, None) };
-        }
-    }
-
-    unsafe {
-        if submission.command_buffer != vk::CommandBuffer::null()
-            && inner.command_pool != vk::CommandPool::null()
-        {
-            device.free_command_buffers(inner.command_pool, &[submission.command_buffer]);
         }
     }
 
@@ -1493,10 +1522,13 @@ fn release_gpu_submission(
         && submission.memory != vk::DeviceMemory::null()
         && submission.descriptor_pool != vk::DescriptorPool::null()
         && submission.descriptor_set != vk::DescriptorSet::null()
+        && submission.command_buffer != vk::CommandBuffer::null()
+        && inner.command_pool != vk::CommandPool::null()
         && submission.payload_size != 0
         && submission.payload_size <= submission.allocation_size
     {
         inner.idle_buffer = Some(IdleBufferPair {
+            command_buffer: submission.command_buffer,
             descriptor_pool: submission.descriptor_pool,
             descriptor_set: submission.descriptor_set,
             buffer: submission.buffer,
@@ -1508,8 +1540,15 @@ fn release_gpu_submission(
             inner.buffer_reuse_metrics.cached_pairs.saturating_add(1);
         inner.descriptor_reuse_metrics.cached_sets =
             inner.descriptor_reuse_metrics.cached_sets.saturating_add(1);
+        inner.command_reuse_metrics.cached_commands =
+            inner.command_reuse_metrics.cached_commands.saturating_add(1);
     } else {
         unsafe {
+            if submission.command_buffer != vk::CommandBuffer::null()
+                && inner.command_pool != vk::CommandPool::null()
+            {
+                device.free_command_buffers(inner.command_pool, &[submission.command_buffer]);
+            }
             if submission.descriptor_pool != vk::DescriptorPool::null() {
                 device.destroy_descriptor_pool(submission.descriptor_pool, None);
             }
@@ -1590,7 +1629,7 @@ impl Drop for VulkanBackendInner {
             }
 
             if let Some(pair) = self.idle_buffer.take() {
-                pair.destroy(&device);
+                pair.destroy(&device, self.command_pool);
             }
 
             unsafe {
@@ -1819,7 +1858,7 @@ mod tests {
         };
         let (a, expected_a) = submit(u32::MAX);
         let (b, expected_b) = submit(123);
-        let (set_a, set_b, buffer_b) = {
+        let (set_a, set_b, buffer_b, command_a, command_b) = {
             let inner = backend.inner.lock();
             let ra = inner.submissions.get(&handle_key(a)).unwrap();
             let rb = inner.submissions.get(&handle_key(b)).unwrap();
@@ -1829,7 +1868,8 @@ mod tests {
             assert_ne!(ra.memory, rb.memory);
             assert_ne!(ra.fence, rb.fence);
             assert!(inner.idle_buffer.is_none());
-            (ra.descriptor_set, rb.descriptor_set, rb.buffer)
+            assert_ne!(ra.command_buffer, rb.command_buffer);
+            (ra.descriptor_set, rb.descriptor_set, rb.buffer, ra.command_buffer, rb.command_buffer)
         };
         assert_completed_gpu_output(&backend, b, &expected_b).await;
         assert_eq!(backend.wait_for_completion(b).await.path, VulkanExecutionPath::Vulkan);
@@ -1842,6 +1882,9 @@ mod tests {
             assert_eq!(ra.descriptor_set, set_a);
             assert_eq!(rc.descriptor_set, set_b);
             assert_eq!(rc.buffer, buffer_b);
+            assert_eq!(ra.command_buffer, command_a);
+            assert_eq!(rc.command_buffer, command_b);
+            assert_ne!(ra.command_buffer, rc.command_buffer);
             assert_ne!(ra.memory, rc.memory);
             assert_ne!(ra.fence, rc.fence);
         }
@@ -1858,7 +1901,51 @@ mod tests {
         assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
         assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
         assert_eq!(backend.metrics().completed_vulkan_submissions, 3);
+        let commands = backend.command_reuse_metrics();
+        assert_eq!(commands.allocated_commands, 2);
+        assert_eq!(commands.recorded_commands, 2);
+        assert_eq!(commands.reused_commands, 1);
+        assert_eq!(commands.cached_commands, 2);
+        assert!(commands.idle);
         assert!(backend.buffer_reuse_metrics().total_owned_bytes <= MAX_TOTAL_GPU_ALLOCATION_BYTES);
+    }
+
+    #[test]
+    fn command_cache_starts_empty() {
+        let backend = VulkanBackend::new(test_config());
+        assert_eq!(backend.command_reuse_metrics(), VulkanCommandReuseMetrics::default());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires explicitly selected physical Vulkan device"]
+    async fn command_reuse_physical_smoke() {
+        let backend = VulkanBackend::new(VulkanBackendConfig {
+            enable_vulkan: true,
+            ..test_config()
+        });
+        assert!(backend.initialize().compute_available);
+        for i in 0..8 {
+            assert_buffer_reuse_dispatch(&backend, 65, u32::MAX.wrapping_sub(i), true).await;
+        }
+        let commands = backend.command_reuse_metrics();
+        assert_eq!(commands.allocated_commands, 1);
+        assert_eq!(commands.recorded_commands, 1);
+        assert_eq!(commands.reused_commands, 7);
+        assert_eq!(commands.cached_commands, 8);
+        assert!(commands.idle);
+        // Crossing a workgroup boundary proves that stale recorded geometry
+        // is not used after a payload-size mismatch.
+        assert_buffer_reuse_dispatch(&backend, 129, 42, true).await;
+        assert_buffer_reuse_dispatch(&backend, 129, 123, false).await;
+        let commands = backend.command_reuse_metrics();
+        assert_eq!(commands.allocated_commands, 3);
+        assert_eq!(commands.recorded_commands, 3);
+        assert_eq!(commands.reused_commands, 7);
+        assert_eq!(commands.cached_commands, 9);
+        assert!(!commands.idle);
+        assert_eq!(backend.metrics().completed_vulkan_submissions, 10);
+        assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
+        assert_eq!(backend.buffer_reuse_metrics().total_owned_bytes, 0);
     }
 
     fn test_config() -> VulkanBackendConfig {
