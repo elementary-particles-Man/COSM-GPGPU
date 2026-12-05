@@ -196,6 +196,19 @@ pub struct VulkanFenceReuseMetrics {
     pub idle: bool,
 }
 
+/// Buffer-pair counters. Allocation counts are successful bound pairs, not
+/// individual Vulkan calls. Legacy current_gpu_allocation_bytes counts active
+/// and quarantined submissions; total_owned_bytes includes the idle pair.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VulkanBufferReuseMetrics {
+    pub allocated_pairs: u64,
+    pub reused_pairs: u64,
+    pub cached_pairs: u64,
+    pub evicted_pairs: u64,
+    pub idle_bytes: u64,
+    pub total_owned_bytes: u64,
+}
+
 pub struct VulkanBackend {
     config: VulkanBackendConfig,
     inner: Mutex<VulkanBackendInner>,
@@ -233,6 +246,25 @@ struct VulkanBackendInner {
     // Device-local ownership; never associated with an active submission.
     idle_fence: Option<vk::Fence>,
     fence_reuse_metrics: VulkanFenceReuseMetrics,
+    // One device-local, fully scrubbed pair, never in submissions/quarantine.
+    idle_buffer: Option<IdleBufferPair>,
+    buffer_reuse_metrics: VulkanBufferReuseMetrics,
+}
+
+struct IdleBufferPair {
+    buffer: vk::Buffer,
+    memory: vk::DeviceMemory,
+    payload_size: vk::DeviceSize,
+    allocation_size: vk::DeviceSize,
+}
+
+impl IdleBufferPair {
+    fn destroy(self, device: &Device) {
+        unsafe {
+            device.destroy_buffer(self.buffer, None);
+            device.free_memory(self.memory, None);
+        }
+    }
 }
 
 struct VulkanStoredSubmission {
@@ -243,6 +275,7 @@ struct VulkanStoredSubmission {
     descriptor_pool: vk::DescriptorPool,
     command_buffer: vk::CommandBuffer,
     allocation_size: vk::DeviceSize,
+    payload_size: vk::DeviceSize,
     deadline: Instant,
     completed_at: Option<Instant>,
     requires_zeroize: bool,
@@ -369,6 +402,7 @@ struct PendingGpuResources<'a> {
     descriptor_pool: vk::DescriptorPool,
     command_buffer: vk::CommandBuffer,
     allocation_size: vk::DeviceSize,
+    payload_size: vk::DeviceSize,
     requires_zeroize: bool,
     armed: bool,
 }
@@ -384,6 +418,7 @@ impl<'a> PendingGpuResources<'a> {
             descriptor_pool: vk::DescriptorPool::null(),
             command_buffer: vk::CommandBuffer::null(),
             allocation_size: 0,
+            payload_size: 0,
             requires_zeroize,
             armed: true,
         }
@@ -402,6 +437,7 @@ impl<'a> PendingGpuResources<'a> {
             descriptor_pool: self.descriptor_pool,
             command_buffer: self.command_buffer,
             allocation_size: self.allocation_size,
+            payload_size: self.payload_size,
             deadline,
             completed_at: None,
             requires_zeroize: self.requires_zeroize,
@@ -470,6 +506,8 @@ impl VulkanBackend {
                 metrics: VulkanBackendMetrics::default(),
                 idle_fence: None,
                 fence_reuse_metrics: VulkanFenceReuseMetrics::default(),
+                idle_buffer: None,
+                buffer_reuse_metrics: VulkanBufferReuseMetrics::default(),
             }),
         }
     }
@@ -522,6 +560,16 @@ impl VulkanBackend {
         VulkanFenceReuseMetrics {
             idle: inner.idle_fence.is_some(),
             ..inner.fence_reuse_metrics
+        }
+    }
+
+    pub fn buffer_reuse_metrics(&self) -> VulkanBufferReuseMetrics {
+        let inner = self.inner.lock();
+        let idle_bytes = inner.idle_buffer.as_ref().map_or(0, |pair| pair.allocation_size);
+        VulkanBufferReuseMetrics {
+            idle_bytes,
+            total_owned_bytes: inner.metrics.current_gpu_allocation_bytes.saturating_add(idle_bytes),
+            ..inner.buffer_reuse_metrics
         }
     }
 
@@ -808,39 +856,68 @@ impl VulkanBackend {
         let mut pending =
             PendingGpuResources::new(device, inner.command_pool, submission.requires_zeroize);
 
-        let buffer_info = vk::BufferCreateInfo::builder()
-            .size(payload_size)
-            .usage(vk::BufferUsageFlags::STORAGE_BUFFER)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE);
-        pending.buffer = unsafe { device.create_buffer(&buffer_info, None)? };
-        let memory_requirements = unsafe { device.get_buffer_memory_requirements(pending.buffer) };
-        if inner
-            .metrics
-            .current_gpu_allocation_bytes
-            .checked_add(memory_requirements.size)
-            .is_none_or(|total| total > MAX_TOTAL_GPU_ALLOCATION_BYTES)
-        {
-            return Err(SubmitError::Contract("aggregate GPU allocation budget exceeded"));
+        pending.payload_size = payload_size;
+        // Evict on a miss before allocating anything. This preserves the
+        // aggregate byte and active-slot limits, including quarantine: the
+        // only idle pair is either transferred or destroyed under the lock.
+        if let Some(pair) = inner.idle_buffer.take() {
+            if submission.requires_zeroize && pair.payload_size == payload_size {
+                // Existing RAII guard takes ownership before any fallible work.
+                pending.buffer = pair.buffer;
+                pending.memory = pair.memory;
+                pending.allocation_size = pair.allocation_size;
+                if inner.metrics.current_gpu_allocation_bytes
+                    .checked_add(pending.allocation_size)
+                    .is_none_or(|total| total > MAX_TOTAL_GPU_ALLOCATION_BYTES)
+                {
+                    return Err(SubmitError::Contract("aggregate GPU allocation budget exceeded"));
+                }
+                inner.buffer_reuse_metrics.reused_pairs =
+                    inner.buffer_reuse_metrics.reused_pairs.saturating_add(1);
+            } else {
+                pair.destroy(device);
+                inner.buffer_reuse_metrics.evicted_pairs =
+                    inner.buffer_reuse_metrics.evicted_pairs.saturating_add(1);
+            }
         }
 
-        let instance = inner.instance.as_ref().ok_or(SubmitError::Contract("instance missing"))?;
-        let memory_properties =
-            unsafe { instance.get_physical_device_memory_properties(inner.physical_device) };
-        let memory_type_index = (0..memory_properties.memory_type_count)
-            .find(|&index| {
-                (memory_requirements.memory_type_bits & (1 << index)) != 0
-                    && memory_properties.memory_types[index as usize].property_flags.contains(
-                        vk::MemoryPropertyFlags::HOST_VISIBLE
-                            | vk::MemoryPropertyFlags::HOST_COHERENT,
-                    )
-            })
-            .ok_or(SubmitError::Contract("no host-visible coherent memory type"))?;
-        let allocation_info = vk::MemoryAllocateInfo::builder()
-            .allocation_size(memory_requirements.size)
-            .memory_type_index(memory_type_index);
-        pending.memory = unsafe { device.allocate_memory(&allocation_info, None)? };
-        pending.allocation_size = memory_requirements.size;
-        unsafe { device.bind_buffer_memory(pending.buffer, pending.memory, 0)? };
+        if pending.buffer == vk::Buffer::null() {
+            let buffer_info = vk::BufferCreateInfo::builder()
+                .size(payload_size)
+                .usage(vk::BufferUsageFlags::STORAGE_BUFFER)
+                .sharing_mode(vk::SharingMode::EXCLUSIVE);
+            pending.buffer = unsafe { device.create_buffer(&buffer_info, None)? };
+            let memory_requirements = unsafe { device.get_buffer_memory_requirements(pending.buffer) };
+            if inner
+                .metrics
+                .current_gpu_allocation_bytes
+                .checked_add(memory_requirements.size)
+                .is_none_or(|total| total > MAX_TOTAL_GPU_ALLOCATION_BYTES)
+            {
+                return Err(SubmitError::Contract("aggregate GPU allocation budget exceeded"));
+            }
+
+            let instance = inner.instance.as_ref().ok_or(SubmitError::Contract("instance missing"))?;
+            let memory_properties =
+                unsafe { instance.get_physical_device_memory_properties(inner.physical_device) };
+            let memory_type_index = (0..memory_properties.memory_type_count)
+                .find(|&index| {
+                    (memory_requirements.memory_type_bits & (1 << index)) != 0
+                        && memory_properties.memory_types[index as usize].property_flags.contains(
+                            vk::MemoryPropertyFlags::HOST_VISIBLE
+                                | vk::MemoryPropertyFlags::HOST_COHERENT,
+                        )
+                })
+                .ok_or(SubmitError::Contract("no host-visible coherent memory type"))?;
+            let allocation_info = vk::MemoryAllocateInfo::builder()
+                .allocation_size(memory_requirements.size)
+                .memory_type_index(memory_type_index);
+            pending.memory = unsafe { device.allocate_memory(&allocation_info, None)? };
+            pending.allocation_size = memory_requirements.size;
+            unsafe { device.bind_buffer_memory(pending.buffer, pending.memory, 0)? };
+            inner.buffer_reuse_metrics.allocated_pairs =
+                inner.buffer_reuse_metrics.allocated_pairs.saturating_add(1);
+        }
 
         let mapped = unsafe {
             device.map_memory(pending.memory, 0, payload_size, vk::MemoryMapFlags::empty())?
@@ -1344,7 +1421,7 @@ fn release_gpu_submission(
 
     // Every release caller has observed fence completion. The existing
     // zeroization failure return above precedes this ownership transfer.
-    // No buffer, memory, command or descriptor is retained.
+    // Command buffers and descriptors are still destroyed per submission.
     if submission.fence != vk::Fence::null() {
         if inner.state == VulkanBackendState::Ready && inner.idle_fence.is_none() {
             inner.idle_fence = Some(submission.fence);
@@ -1364,11 +1441,36 @@ fn release_gpu_submission(
         if submission.descriptor_pool != vk::DescriptorPool::null() {
             device.destroy_descriptor_pool(submission.descriptor_pool, None);
         }
-        if submission.buffer != vk::Buffer::null() {
-            device.destroy_buffer(submission.buffer, None);
-        }
-        if submission.memory != vk::DeviceMemory::null() {
-            device.free_memory(submission.memory, None);
+    }
+
+    // Only completed submissions which already passed the original full
+    // allocation wipe are eligible. Exact logical length avoids descriptor
+    // range changes. Non-scrubbed, faulted, and excess pairs are destroyed.
+    if submission.requires_zeroize
+        && inner.state == VulkanBackendState::Ready
+        && inner.idle_buffer.is_none()
+        && submission.fence != vk::Fence::null()
+        && submission.buffer != vk::Buffer::null()
+        && submission.memory != vk::DeviceMemory::null()
+        && submission.payload_size != 0
+        && submission.payload_size <= submission.allocation_size
+    {
+        inner.idle_buffer = Some(IdleBufferPair {
+            buffer: submission.buffer,
+            memory: submission.memory,
+            payload_size: submission.payload_size,
+            allocation_size: submission.allocation_size,
+        });
+        inner.buffer_reuse_metrics.cached_pairs =
+            inner.buffer_reuse_metrics.cached_pairs.saturating_add(1);
+    } else {
+        unsafe {
+            if submission.buffer != vk::Buffer::null() {
+                device.destroy_buffer(submission.buffer, None);
+            }
+            if submission.memory != vk::DeviceMemory::null() {
+                device.free_memory(submission.memory, None);
+            }
         }
     }
 
@@ -1437,6 +1539,10 @@ impl Drop for VulkanBackendInner {
                         device.free_memory(submission.memory, None);
                     }
                 }
+            }
+
+            if let Some(pair) = self.idle_buffer.take() {
+                pair.destroy(&device);
             }
 
             unsafe {
@@ -1509,6 +1615,100 @@ mod tests {
         assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
     }
 
+    #[test]
+    fn buffer_cache_starts_empty() {
+        let backend = VulkanBackend::new(test_config());
+        assert_eq!(backend.buffer_reuse_metrics(), VulkanBufferReuseMetrics::default());
+    }
+
+    // Actual Vulkan output must be read before the production cleanup wipes
+    // the allocation. This helper is test-only; no public readback API.
+    async fn assert_buffer_reuse_dispatch(backend: &VulkanBackend, n: usize, seed: u32, wipe: bool) {
+        let input: Vec<u32> = (0..n).map(|i| seed.wrapping_add(i as u32)).collect();
+        let mut expected = input.clone();
+        cosm_gpgpu_core::increment_u32_scalar(&mut expected);
+        let mut request = submission(VulkanWorkloadClass::AuditScan, n * 4, Some(input));
+        request.requires_zeroize = wipe;
+        let handle = backend.submit_batch(request);
+        assert_eq!(handle.path, VulkanExecutionPath::Vulkan);
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            match backend.poll_completion(handle) {
+                VulkanPollStatus::Completed => break,
+                VulkanPollStatus::Pending if Instant::now() < until => {
+                    sleep(Duration::from_millis(1)).await;
+                }
+                status => panic!("GPU completion failed: {:?}", status),
+            }
+        }
+        let actual = {
+            let inner = backend.inner.lock();
+            let device = inner.device.as_ref().unwrap();
+            let stored = inner.submissions.get(&handle_key(handle)).unwrap();
+            let mapped = unsafe {
+                device.map_memory(stored.memory, 0, stored.payload_size, vk::MemoryMapFlags::empty())
+            }.unwrap();
+            let mut values = vec![0u32; n];
+            unsafe {
+                std::ptr::copy_nonoverlapping(mapped.cast::<u8>(), values.as_mut_ptr().cast::<u8>(), n * 4);
+                device.unmap_memory(stored.memory);
+            }
+            values
+        };
+        assert_eq!(actual, expected);
+        let result = backend.wait_for_completion(handle).await;
+        assert_eq!(result.path, VulkanExecutionPath::Vulkan);
+        assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
+        assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
+        if wipe {
+            let inner = backend.inner.lock();
+            let pair = inner.idle_buffer.as_ref().expect("completed scrubbed pair");
+            let device = inner.device.as_ref().unwrap();
+            let mapped = unsafe {
+                device.map_memory(pair.memory, 0, pair.allocation_size, vk::MemoryMapFlags::empty())
+            }.unwrap();
+            let clean = unsafe {
+                std::slice::from_raw_parts(mapped.cast::<u8>(), pair.allocation_size as usize)
+                    .iter().all(|byte| *byte == 0)
+            };
+            unsafe { device.unmap_memory(pair.memory) };
+            assert!(clean, "idle allocation must be entirely wiped");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires explicitly selected physical Vulkan device"]
+    async fn buffer_reuse_physical_smoke() {
+        let backend = VulkanBackend::new(VulkanBackendConfig {
+            enable_vulkan: true,
+            ..test_config()
+        });
+        assert!(backend.initialize().compute_available);
+        for i in 0..8 {
+            assert_buffer_reuse_dispatch(&backend, 65, u32::MAX.wrapping_sub(i), true).await;
+        }
+        let counters = backend.buffer_reuse_metrics();
+        assert_eq!(counters.allocated_pairs, 1);
+        assert_eq!(counters.reused_pairs, 7);
+        assert_eq!(counters.cached_pairs, 8);
+        assert_eq!(counters.evicted_pairs, 0);
+        assert!(counters.idle_bytes >= 260);
+        assert_eq!(counters.total_owned_bytes, counters.idle_bytes);
+
+        // Different length evicts rather than exposing a larger buffer.
+        assert_buffer_reuse_dispatch(&backend, 67, 42, true).await;
+        // Existing non-zeroize path must not cache any unsanitized memory.
+        assert_buffer_reuse_dispatch(&backend, 67, 123, false).await;
+        let counters = backend.buffer_reuse_metrics();
+        assert_eq!(counters.allocated_pairs, 3);
+        assert_eq!(counters.reused_pairs, 7);
+        assert_eq!(counters.cached_pairs, 9);
+        assert_eq!(counters.evicted_pairs, 2);
+        assert_eq!(counters.idle_bytes, 0);
+        assert_eq!(counters.total_owned_bytes, 0);
+        assert_eq!(backend.metrics().completed_vulkan_submissions, 10);
+    }
+
     fn test_config() -> VulkanBackendConfig {
         VulkanBackendConfig {
             enable_vulkan: false,
@@ -1541,6 +1741,7 @@ mod tests {
             descriptor_pool: vk::DescriptorPool::null(),
             command_buffer: vk::CommandBuffer::null(),
             allocation_size: 0,
+            payload_size: 0,
             deadline: Instant::now(),
             completed_at: None,
             requires_zeroize: false,
