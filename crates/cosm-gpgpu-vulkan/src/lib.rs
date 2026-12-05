@@ -285,6 +285,10 @@ struct VulkanBackendInner {
     buffer_reuse_metrics: VulkanBufferReuseMetrics,
     descriptor_reuse_metrics: VulkanDescriptorReuseMetrics,
     command_reuse_metrics: VulkanCommandReuseMetrics,
+    #[cfg(test)]
+    collect_physical_stages: bool,
+    #[cfg(test)]
+    physical_stage_samples: VecDeque<PhysicalStageSample>,
 }
 
 struct IdleBufferPair {
@@ -313,7 +317,27 @@ impl IdleBufferPair {
     }
 }
 
+// Test-only instrumentation: no timers, sample allocations or ABI changes in
+// the production build. A skipped operation is None, never a fabricated zero.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default)]
+struct PhysicalStageSample {
+    pool_lookup_ns: Option<u128>,
+    buffer_allocate_ns: Option<u128>,
+    input_map_copy_ns: Option<u128>,
+    descriptor_allocate_ns: Option<u128>,
+    descriptor_update_ns: Option<u128>,
+    command_allocate_ns: Option<u128>,
+    command_record_ns: Option<u128>,
+    fence_prepare_ns: Option<u128>,
+    queue_submit_ns: Option<u128>,
+    zeroize_ns: Option<u128>,
+    cleanup_after_zeroize_ns: Option<u128>,
+}
+
 struct VulkanStoredSubmission {
+    #[cfg(test)]
+    physical_stages: Option<PhysicalStageSample>,
     workload: VulkanWorkloadClass,
     fence: vk::Fence,
     buffer: vk::Buffer,
@@ -479,6 +503,8 @@ impl<'a> PendingGpuResources<'a> {
         deadline: Instant,
     ) -> VulkanStoredSubmission {
         let stored = VulkanStoredSubmission {
+            #[cfg(test)]
+            physical_stages: None,
             workload,
             fence: self.fence,
             buffer: self.buffer,
@@ -568,6 +594,10 @@ impl VulkanBackend {
                 buffer_reuse_metrics: VulkanBufferReuseMetrics::default(),
                 descriptor_reuse_metrics: VulkanDescriptorReuseMetrics::default(),
                 command_reuse_metrics: VulkanCommandReuseMetrics::default(),
+                #[cfg(test)]
+                collect_physical_stages: false,
+                #[cfg(test)]
+                physical_stage_samples: VecDeque::new(),
             }),
         }
     }
@@ -946,6 +976,15 @@ impl VulkanBackend {
         let mut pending =
             PendingGpuResources::new(device, inner.command_pool, submission.requires_zeroize);
 
+        #[cfg(test)]
+        let mut stages = inner.collect_physical_stages.then(PhysicalStageSample::default);
+        #[cfg(test)]
+        let stage_start = {
+            let enabled = inner.collect_physical_stages;
+            move || enabled.then(Instant::now)
+        };
+        #[cfg(test)]
+        let started = stage_start();
         pending.payload_size = payload_size;
         let matching = if submission.requires_zeroize {
             inner.idle_buffers.iter().position(|pair| pair.payload_size == payload_size)
@@ -978,7 +1017,13 @@ impl VulkanBackend {
             );
         }
 
+        #[cfg(test)]
+        if let Some(sample) = stages.as_mut() {
+            sample.pool_lookup_ns = started.map(|t| t.elapsed().as_nanos());
+        }
         if pending.buffer == vk::Buffer::null() {
+            #[cfg(test)]
+            let started = stage_start();
             let buffer_info = vk::BufferCreateInfo::builder()
                 .size(payload_size)
                 .usage(vk::BufferUsageFlags::STORAGE_BUFFER)
@@ -1027,8 +1072,14 @@ impl VulkanBackend {
             unsafe { device.bind_buffer_memory(pending.buffer, pending.memory, 0)? };
             inner.buffer_reuse_metrics.allocated_pairs =
                 inner.buffer_reuse_metrics.allocated_pairs.saturating_add(1);
+            #[cfg(test)]
+            if let Some(sample) = stages.as_mut() {
+                sample.buffer_allocate_ns = started.map(|t| t.elapsed().as_nanos());
+            }
         }
 
+        #[cfg(test)]
+        let started = stage_start();
         let mapped = unsafe {
             device.map_memory(pending.memory, 0, payload_size, vk::MemoryMapFlags::empty())?
         };
@@ -1041,7 +1092,13 @@ impl VulkanBackend {
             device.unmap_memory(pending.memory);
         }
 
+        #[cfg(test)]
+        if let Some(sample) = stages.as_mut() {
+            sample.input_map_copy_ns = started.map(|t| t.elapsed().as_nanos());
+        }
         if pending.descriptor_set == vk::DescriptorSet::null() {
+            #[cfg(test)]
+            let started = stage_start();
             let descriptor_pool_sizes = [vk::DescriptorPoolSize::builder()
                 .ty(vk::DescriptorType::STORAGE_BUFFER)
                 .descriptor_count(1)
@@ -1060,6 +1117,12 @@ impl VulkanBackend {
                 .ok_or(SubmitError::Contract("Vulkan returned no descriptor set"))?;
             inner.descriptor_reuse_metrics.allocated_sets =
                 inner.descriptor_reuse_metrics.allocated_sets.saturating_add(1);
+            #[cfg(test)]
+            if let Some(sample) = stages.as_mut() {
+                sample.descriptor_allocate_ns = started.map(|t| t.elapsed().as_nanos());
+            }
+            #[cfg(test)]
+            let started = stage_start();
             let descriptor_buffer_info = [vk::DescriptorBufferInfo::builder()
                 .buffer(pending.buffer)
                 .offset(0)
@@ -1074,6 +1137,10 @@ impl VulkanBackend {
             unsafe { device.update_descriptor_sets(&descriptor_writes, &[]) };
             inner.descriptor_reuse_metrics.updated_sets =
                 inner.descriptor_reuse_metrics.updated_sets.saturating_add(1);
+            #[cfg(test)]
+            if let Some(sample) = stages.as_mut() {
+                sample.descriptor_update_ns = started.map(|t| t.elapsed().as_nanos());
+            }
         } else {
             // Reused only with the exact same buffer, offset, range, layout
             // and device, after completion and full allocation zeroization.
@@ -1081,6 +1148,8 @@ impl VulkanBackend {
                 inner.descriptor_reuse_metrics.reused_sets.saturating_add(1);
         }
         if pending.command_buffer == vk::CommandBuffer::null() {
+            #[cfg(test)]
+            let started = stage_start();
             let command_buffer_info = vk::CommandBufferAllocateInfo::builder()
                 .command_pool(inner.command_pool)
                 .level(vk::CommandBufferLevel::PRIMARY)
@@ -1091,6 +1160,12 @@ impl VulkanBackend {
                 .ok_or(SubmitError::Contract("Vulkan returned no command buffer"))?;
             inner.command_reuse_metrics.allocated_commands =
                 inner.command_reuse_metrics.allocated_commands.saturating_add(1);
+            #[cfg(test)]
+            if let Some(sample) = stages.as_mut() {
+                sample.command_allocate_ns = started.map(|t| t.elapsed().as_nanos());
+            }
+            #[cfg(test)]
+            let started = stage_start();
             let begin_info = vk::CommandBufferBeginInfo::builder()
                 .flags(vk::CommandBufferUsageFlags::empty());
             unsafe {
@@ -1125,6 +1200,10 @@ impl VulkanBackend {
             }
             inner.command_reuse_metrics.recorded_commands =
                 inner.command_reuse_metrics.recorded_commands.saturating_add(1);
+            #[cfg(test)]
+            if let Some(sample) = stages.as_mut() {
+                sample.command_record_ns = started.map(|t| t.elapsed().as_nanos());
+            }
         } else {
             // The cache transfers the entire immutable binding/dispatch
             // tuple. Same payload size implies the same dispatch geometry.
@@ -1134,6 +1213,8 @@ impl VulkanBackend {
                 inner.command_reuse_metrics.reused_commands.saturating_add(1);
         }
 
+        #[cfg(test)]
+        let started = stage_start();
         // Transfer ownership into the existing RAII guard before reset.
         if let Some(fence) = inner.idle_fences.pop() {
             pending.fence = fence;
@@ -1161,15 +1242,34 @@ impl VulkanBackend {
             inner.fence_reuse_metrics.created =
                 inner.fence_reuse_metrics.created.saturating_add(1);
         }
+        #[cfg(test)]
+        if let Some(sample) = stages.as_mut() {
+            sample.fence_prepare_ns = started.map(|t| t.elapsed().as_nanos());
+        }
+        #[cfg(test)]
+        let started = stage_start();
         let command_buffers = [pending.command_buffer];
         let submit_info = [vk::SubmitInfo::builder().command_buffers(&command_buffers).build()];
         unsafe {
             device.queue_submit(inner.compute_queue, &submit_info, pending.fence)?;
         }
 
+        #[cfg(test)]
+        if let Some(sample) = stages.as_mut() {
+            sample.queue_submit_ns = started.map(|t| t.elapsed().as_nanos());
+        }
         let now = Instant::now();
         let deadline = now.checked_add(timeout).unwrap_or(now);
-        Ok(pending.into_stored(submission.workload, deadline))
+        #[cfg(test)]
+        {
+            let mut stored = pending.into_stored(submission.workload, deadline);
+            stored.physical_stages = stages;
+            Ok(stored)
+        }
+        #[cfg(not(test))]
+        {
+            Ok(pending.into_stored(submission.workload, deadline))
+        }
     }
 
     pub fn poll_completion(&self, handle: VulkanBatchHandle) -> VulkanPollStatus {
@@ -1570,11 +1670,22 @@ fn release_gpu_submission(
     let Some(device) = inner.device.clone() else {
         return Err(submission);
     };
+    #[cfg(test)]
+    let mut physical_stages = submission.physical_stages;
+    #[cfg(test)]
+    let zeroize_started = (physical_stages.is_some() && submission.requires_zeroize).then(Instant::now);
     if submission.requires_zeroize
         && zeroize_device_memory(&device, submission.memory, submission.allocation_size).is_err()
     {
         return Err(submission);
     }
+
+    #[cfg(test)]
+    if let Some(sample) = physical_stages.as_mut() {
+        sample.zeroize_ns = zeroize_started.map(|t| t.elapsed().as_nanos());
+    }
+    #[cfg(test)]
+    let cleanup_started = physical_stages.is_some().then(Instant::now);
 
     // Every release caller has observed fence completion. The existing
     // zeroization failure return above precedes this ownership transfer.
@@ -1654,6 +1765,14 @@ fn release_gpu_submission(
     if submission.requires_zeroize {
         inner.metrics.zeroized_device_bytes =
             inner.metrics.zeroized_device_bytes.saturating_add(submission.allocation_size);
+    }
+    #[cfg(test)]
+    if let Some(mut sample) = physical_stages {
+        sample.cleanup_after_zeroize_ns = cleanup_started.map(|t| t.elapsed().as_nanos());
+        // The harness drains after each completion. Fail rather than silently
+        // dropping measurements if another test uses the collector incorrectly.
+        assert!(inner.physical_stage_samples.len() < MAX_PENDING_GPU_SUBMISSIONS);
+        inner.physical_stage_samples.push_back(sample);
     }
     Ok(())
 }
@@ -2131,6 +2250,111 @@ mod tests {
         assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
     }
 
+    // The same optimized test binary compares all capacities. Only public,
+    // synthetic integer metadata is used; no keys, private source or payloads
+    // appear in the CSV. Host clock timings are not GPU timestamp queries.
+    //
+    // Run explicitly with --release --ignored --nocapture --test-threads=1.
+    // Capture stdout; the FT02_STAGE_CSV prefix identifies machine-readable rows.
+    #[tokio::test]
+    #[ignore = "requires physical Vulkan device; emits raw timing samples"]
+    async fn multipool_stage_timing_physical_sweep() {
+        const CAPACITIES: [usize; 8] = [0, 1, 2, 4, 8, 16, 32, 64];
+        const WARMUP: usize = 16;
+        const SAMPLES: usize = 128;
+        const REPEATS: usize = 3;
+        let csv = |x: Option<u128>| x.map(|n| n.to_string()).unwrap_or_default();
+        println!("FT02_STAGE_CSV,repeat,capacity,pattern,iteration,phase,bytes,submit_api_ns,fence_wait_ns,submit_return_to_fence_observed_ns,readback_oracle_ns,completion_api_ns,pool_lookup_ns,buffer_allocate_ns,input_map_copy_ns,descriptor_allocate_ns,descriptor_update_ns,command_allocate_ns,command_record_ns,fence_prepare_ns,queue_submit_ns,zeroize_ns,cleanup_after_zeroize_ns");
+        for repeat in 0..REPEATS {
+            // Rotate capacity order to reduce systematic thermal/time drift.
+            for offset in 0..CAPACITIES.len() {
+                let capacity = CAPACITIES[(offset + repeat) % CAPACITIES.len()];
+                for pattern in ["same1280", "mixed1280_4096"] {
+                    let backend = VulkanBackend::with_idle_pool_capacity(VulkanBackendConfig {
+                        enable_vulkan: true, ..test_config()
+                    }, capacity);
+                    let init = Instant::now();
+                    let caps = backend.initialize();
+                    let init_ns = init.elapsed().as_nanos();
+                    assert!(caps.compute_available);
+                    println!("FT02_INIT,{}, {}, {}, {}, {:?}", repeat, capacity, pattern, init_ns, caps.device_name);
+                    backend.inner.lock().collect_physical_stages = true;
+                    for iteration in 0..(1 + WARMUP + SAMPLES) {
+                        let n = if pattern == "same1280" || iteration % 2 == 0 {320} else {1024};
+                        let input: Vec<u32> = (0..n).map(|j|
+                            (iteration as u32).wrapping_mul(0x9e3779b9).wrapping_add(j as u32)
+                        ).collect();
+                        let mut expected = input.clone();
+                        cosm_gpgpu_core::increment_u32_scalar(&mut expected);
+                        let mut request = submission(VulkanWorkloadClass::AuditScan, n * 4, Some(input));
+                        request.requires_zeroize = true;
+                        let submit_started = Instant::now();
+                        let handle = backend.submit_batch(request);
+                        let submit_ns = submit_started.elapsed().as_nanos();
+                        let submit_returned = Instant::now();
+                        assert_eq!(handle.path, VulkanExecutionPath::Vulkan);
+                        // Test-only direct host fence wait, bounded by existing
+                        // submission deadline. No 1ms polling sleep.
+                        let wait_started = Instant::now();
+                        {
+                            let inner = backend.inner.lock();
+                            let stored = inner.submissions.get(&handle_key(handle)).unwrap();
+                            let remaining = stored.deadline.saturating_duration_since(Instant::now());
+                            let timeout_ns = remaining.as_nanos().min(u64::MAX as u128) as u64;
+                            let device = inner.device.as_ref().unwrap();
+                            unsafe { device.wait_for_fences(&[stored.fence], true, timeout_ns) }.unwrap();
+                        }
+                        let wait_ns = wait_started.elapsed().as_nanos();
+                        let observed_ns = submit_returned.elapsed().as_nanos();
+                        assert_eq!(backend.poll_completion(handle), VulkanPollStatus::Completed);
+                        let readback_started = Instant::now();
+                        assert_completed_gpu_output(&backend, handle, &expected).await;
+                        let readback_ns = readback_started.elapsed().as_nanos();
+                        let completion_started = Instant::now();
+                        assert_eq!(backend.wait_for_completion(handle).await.path, VulkanExecutionPath::Vulkan);
+                        let completion_ns = completion_started.elapsed().as_nanos();
+                        let sample = {
+                            let mut inner = backend.inner.lock();
+                            assert_eq!(inner.physical_stage_samples.len(), 1);
+                            inner.physical_stage_samples.pop_front().unwrap()
+                        };
+                        assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
+                        assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
+                        let phase = if iteration == 0 {"cold"} else if iteration <= WARMUP {"warmup"} else {"warm"};
+                        let values = [
+                            repeat.to_string(), capacity.to_string(), pattern.to_string(),
+                            iteration.to_string(), phase.to_string(), (n*4).to_string(),
+                            submit_ns.to_string(), wait_ns.to_string(), observed_ns.to_string(),
+                            readback_ns.to_string(), completion_ns.to_string(),
+                            csv(sample.pool_lookup_ns), csv(sample.buffer_allocate_ns),
+                            csv(sample.input_map_copy_ns), csv(sample.descriptor_allocate_ns),
+                            csv(sample.descriptor_update_ns), csv(sample.command_allocate_ns),
+                            csv(sample.command_record_ns), csv(sample.fence_prepare_ns),
+                            csv(sample.queue_submit_ns), csv(sample.zeroize_ns),
+                            csv(sample.cleanup_after_zeroize_ns),
+                        ];
+                        println!("FT02_STAGE_CSV,{}", values.join(","));
+                    }
+                    let m = backend.buffer_reuse_metrics();
+                    let c = backend.command_reuse_metrics();
+                    let d = backend.descriptor_reuse_metrics();
+                    let f = backend.fence_reuse_metrics();
+                    let p = backend.idle_pool_metrics();
+                    assert!(p.total_owned_bytes <= MAX_TOTAL_GPU_ALLOCATION_BYTES);
+                    assert_eq!(p.active_or_quarantined, 0);
+                    assert_eq!(backend.metrics().completed_vulkan_submissions, (1+WARMUP+SAMPLES) as u64);
+                    if capacity == 0 {
+                        assert_eq!(m.reused_pairs, 0);
+                        assert_eq!(p.idle_sets, 0);
+                    } else if capacity >= 2 || pattern == "same1280" {
+                        assert_eq!(m.allocated_pairs, if pattern == "same1280" {1} else {2});
+                    }
+                    println!("FT02_COUNTERS,{repeat},{capacity},{pattern},{m:?},{c:?},{d:?},{f:?},{p:?}");
+                }
+            }
+        }
+    }
+
     fn test_config() -> VulkanBackendConfig {
         VulkanBackendConfig {
             enable_vulkan: false,
@@ -2156,6 +2380,8 @@ mod tests {
 
     fn fake_stored_submission(workload: VulkanWorkloadClass) -> VulkanStoredSubmission {
         VulkanStoredSubmission {
+            #[cfg(test)]
+            physical_stages: None,
             workload,
             fence: vk::Fence::null(),
             buffer: vk::Buffer::null(),
