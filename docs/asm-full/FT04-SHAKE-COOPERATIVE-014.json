@@ -1,0 +1,16 @@
+{
+  "order_id": "014",
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "preserve": [
+    "013",
+    "013-MC",
+    "006-012-A"
+  ],
+  "oracle": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+  "tasks": [
+    "Compile generic cooperative SHAKE GLSL for WG_SIZE=32 and 64 using local glslc; spirv-val. Run quick public vectors and full physical sweep. Record raw data, compare sizes/counts, native resources if available.",
+    "Generate authorized private synthetic mask vectors using current Mail primitive_feistel_mask_into and its actual derive_into; first SHAKE128/256 then other IDs. Compare real GPU results before wipe. Do not use public hashlib as substitute for Mail oracle.",
+    "Implement actual multi-unit 16-round layer with exact forward/reverse order and current Mail parity, in private local workspace; independent workgroups and cooperative state, compare with lane-per-message; no production routing until protection verified. Continue other IDs and eight-layer chain."
+  ],
+  "report": "Actual new implementation, tests, raw numbers, commits, blockers; no synthetic packed increment as CSE success"
+}

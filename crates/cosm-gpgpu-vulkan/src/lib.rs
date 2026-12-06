@@ -288,6 +288,8 @@ struct VulkanBackendInner {
     #[cfg(test)]
     collect_physical_stages: bool,
     #[cfg(test)]
+    experimental_dispatch_groups: Option<u32>,
+    #[cfg(test)]
     physical_stage_samples: VecDeque<PhysicalStageSample>,
 }
 
@@ -596,6 +598,8 @@ impl VulkanBackend {
                 command_reuse_metrics: VulkanCommandReuseMetrics::default(),
                 #[cfg(test)]
                 collect_physical_stages: false,
+                #[cfg(test)]
+                experimental_dispatch_groups: None,
                 #[cfg(test)]
                 physical_stage_samples: VecDeque::new(),
             }),
@@ -1194,6 +1198,8 @@ impl VulkanBackend {
                 / 64;
             let group_count = u32::try_from(group_count)
                 .map_err(|_| SubmitError::Contract("dispatch group count exceeds u32"))?;
+            #[cfg(test)]
+            let group_count = inner.experimental_dispatch_groups.unwrap_or(group_count);
             unsafe {
                 device.cmd_dispatch(pending.command_buffer, group_count, 1, 1);
                 device.end_command_buffer(pending.command_buffer)?;
@@ -2542,6 +2548,113 @@ mod tests {
                     assert_eq!(backend.command_reuse_metrics().recorded_commands, 1);
                 }
             }
+        }
+    }
+
+    // Public SHAKE vectors only. Test-only alternate pipeline, installed on
+    // a fresh backend before any resources or recorded commands exist.
+    #[tokio::test]
+    #[ignore = "requires physical Vulkan device and explicit SHAKE fixture/SPIR-V paths"]
+    async fn cooperative_shake_physical_smoke() {
+        fn decode(s: &str) -> Vec<u8> {
+            if s == "-" { return Vec::new(); }
+            assert!(s.len() % 2 == 0 && s.is_ascii());
+            (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i+2],16).unwrap()).collect()
+        }
+        fn append_words(dst: &mut Vec<u32>, bytes: &[u8]) {
+            for chunk in bytes.chunks(4) {
+                let mut word = [0u8;4];
+                word[..chunk.len()].copy_from_slice(chunk);
+                dst.push(u32::from_le_bytes(word));
+            }
+        }
+        let shader = std::fs::read(std::env::var("COSM_SHAKE_SPV").unwrap()).unwrap();
+        let fixtures = std::fs::read_to_string(std::env::var("COSM_SHAKE_FIXTURES").unwrap()).unwrap();
+        let code = ash::util::read_spv(&mut Cursor::new(shader)).unwrap();
+        let mut lines = fixtures.lines();
+        while let Some(header) = lines.next() {
+            let h: Vec<usize> = header.split_whitespace().map(|v| v.parse().unwrap()).collect();
+            assert_eq!(h.len(),4);
+            let (rate, in_len, out_len, count) = (h[0],h[1],h[2],h[3]);
+            assert!(rate == 136 || rate == 168);
+            assert!(in_len <= 4096 && out_len > 0 && out_len <= 4096 && count > 0);
+            let stride = in_len.div_ceil(4) + out_len.div_ceil(4);
+            let words = count.checked_mul(stride).unwrap().checked_add(4).unwrap();
+            assert!(words <= MAX_SURFACE_WORDS);
+            let mut input = vec![count as u32,in_len as u32,out_len as u32,rate as u32];
+            let mut expected = input.clone();
+            for _ in 0..count {
+                let row: Vec<_> = lines.next().unwrap().split_whitespace().collect();
+                assert_eq!(row.len(),2);
+                let msg = decode(row[0]); let out = decode(row[1]);
+                assert_eq!(msg.len(),in_len); assert_eq!(out.len(),out_len);
+                append_words(&mut input,&msg); append_words(&mut expected,&msg);
+                input.resize(input.len()+out_len.div_ceil(4),0xdeadbeef);
+                append_words(&mut expected,&out);
+            }
+            assert_eq!(input.len(),words);
+            let backend = VulkanBackend::with_idle_pool_capacity(VulkanBackendConfig {
+                enable_vulkan:true, submit_timeout:Duration::from_millis(MAX_TIMEOUT_MS), ..test_config()
+            },4);
+            assert!(backend.initialize().compute_available);
+            let compile_ns = {
+                let mut inner = backend.inner.lock();
+                assert!(inner.submissions.is_empty() && inner.quarantined.is_empty()
+                    && inner.idle_buffers.is_empty());
+                let device = inner.device.as_ref().unwrap().clone();
+                let instance = inner.instance.as_ref().unwrap();
+                let limits = unsafe { instance.get_physical_device_properties(inner.physical_device) }.limits;
+                assert!(count <= limits.max_compute_work_group_count[0] as usize);
+                let module = unsafe { device.create_shader_module(
+                    &vk::ShaderModuleCreateInfo::builder().code(&code),None
+                ) }.unwrap();
+                let name = CString::new("main").unwrap();
+                let stage = vk::PipelineShaderStageCreateInfo::builder()
+                    .stage(vk::ShaderStageFlags::COMPUTE).module(module).name(&name);
+                let info = vk::ComputePipelineCreateInfo::builder()
+                    .stage(stage.build()).layout(inner.pipeline_layout);
+                let started = Instant::now();
+                let result = unsafe { device.create_compute_pipelines(vk::PipelineCache::null(), &[info.build()],None) };
+                let ns = started.elapsed().as_nanos();
+                unsafe { device.destroy_shader_module(module,None) };
+                let pipelines = result.map_err(|(p,e)| {
+                    for pipeline in p { unsafe { device.destroy_pipeline(pipeline,None) }; }
+                    e
+                }).unwrap();
+                assert_eq!(pipelines.len(),1);
+                unsafe { device.destroy_pipeline(inner.compute_pipeline,None) };
+                inner.compute_pipeline = pipelines[0];
+                inner.experimental_dispatch_groups = Some(count as u32);
+                ns
+            };
+            for iteration in 0..9 {
+                let mut request = submission(VulkanWorkloadClass::AuditScan, words*4, Some(input.clone()));
+                request.requires_zeroize = true;
+                request.timeout = Duration::from_millis(MAX_TIMEOUT_MS);
+                let started = Instant::now();
+                let handle = backend.submit_batch(request);
+                let submit_ns = started.elapsed().as_nanos();
+                assert_eq!(handle.path,VulkanExecutionPath::Vulkan);
+                let wait_started = Instant::now();
+                {
+                    let inner = backend.inner.lock();
+                    let stored = inner.submissions.get(&handle_key(handle)).unwrap();
+                    let timeout = stored.deadline.saturating_duration_since(Instant::now()).as_nanos().min(u64::MAX as u128) as u64;
+                    unsafe { inner.device.as_ref().unwrap().wait_for_fences(&[stored.fence],true,timeout) }.unwrap();
+                }
+                let wait_ns = wait_started.elapsed().as_nanos();
+                let observed_ns = started.elapsed().as_nanos();
+                assert_eq!(backend.poll_completion(handle),VulkanPollStatus::Completed);
+                assert_completed_gpu_output(&backend,handle,&expected).await;
+                let cleanup = Instant::now();
+                assert_eq!(backend.wait_for_completion(handle).await.path,VulkanExecutionPath::Vulkan);
+                let cleanup_ns = cleanup.elapsed().as_nanos();
+                assert_eq!(backend.metrics().quarantined_gpu_submissions,0);
+                assert_eq!(backend.metrics().current_gpu_allocation_bytes,0);
+                println!("SHAKE_PHYSICAL,{rate},{in_len},{out_len},{count},{iteration},{compile_ns},{submit_ns},{wait_ns},{observed_ns},{cleanup_ns}");
+            }
+            assert_eq!(backend.buffer_reuse_metrics().allocated_pairs,1);
+            assert_eq!(backend.command_reuse_metrics().recorded_commands,1);
         }
     }
 
