@@ -1,0 +1,80 @@
+{
+  "schema": "cosm-gpgpu-cse-mail-authority/1",
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "013",
+  "supersedes": [
+    "012-B",
+    "older CSE-Mail pin in all prior FT instructions"
+  ],
+  "preserves": [
+    "012-A",
+    "006-011 local implementation and measurements",
+    "all full ASM and eligible GPU workstreams"
+  ],
+  "destination": "elementary-particles-Man/COSM-GPGPU",
+  "source_authority": {
+    "repository": "elementary-particles-Man/COSM-CSE-Mail",
+    "commit": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+    "tree": "c5731275e3767efdff415d65733b90928abd76b9",
+    "previous": "b460347aa4623f129498754c665459f44e232e83",
+    "immutable": true
+  },
+  "historical_assets": {
+    "repository": "elementary-particles-Man/cosm-cse-plus-TRUE",
+    "commit": "4a4c210b18c5aa29663c36cd96db27be17e7ccf8",
+    "experiment_branch": "refine/ft03-p308c-specialization-20261206",
+    "experiment_commit": "95621b35db1622db29c2cbe36aba8e2dcf48879b",
+    "status": "READ_ONLY_HISTORICAL_CANDIDATES_NOT_ACCEPTED"
+  },
+  "local_checkpoint": "88e1412a800dbc82ff97ce4139e7d1aa0f2d92fd",
+  "tasks": [
+    {
+      "id": "013-00",
+      "actions": [
+        "Integrate only this authority-update commit, preserve local code and unpublished commits; verify gitlink and materialized Mail HEAD/tree; do not change private Mail working tree if dirty.",
+        "Read current AGENTS and named design documents, source and tests. Record exact current contracts and changed KAT evidence; no new spec.",
+        "Run current Rust oracle and relevant current KATs at pinned Mail commit with authorized local tools. Record commands, features, target, exits and test counts. Separate per-unit readiness from product-wide acceptance."
+      ]
+    },
+    {
+      "id": "013-01",
+      "actions": [
+        "Use current Mail generated_catalog, constructions, primitives, context, engine/reference and chain. Match all nine historical P3-08C IDs by descriptor and executor. Match round-mask derivation, digest/XOF expansion, direction, unit sizes and exact output layout; current ID match alone is insufficient.",
+        "Map historical shader to exact Mail functions. Retain nine variants only as candidates. Reproduce isolated original/variant compilation with Naga probe and spirv-val; actual RADV pipeline create timing with bounded process isolation. Synthetic data and correct ID dispatch only.",
+        "Do not modify either source repository. All private source stays within authorized local private workspace. If historical read access unavailable, record local blocker; proceed with Mail oracle and independent GPGPU work."
+      ]
+    },
+    {
+      "id": "013-02",
+      "actions": [
+        "Implement GPGPU-owned CSE kernel integration in authorized private local area; do not publish private-derived code or test outputs without release authorization. Keep Mail Rust oracle intact. Do not route Mail product through GPGPU.",
+        "Start with one independently testable current Mail primitive/construction; compare CPU oracle and real GPU output at both 1280/4096, both directions, exact masks where relevant, negative IDs, generation and stale plans. Preserve key lifecycle, protected execution and process integrity. Until actual GPU protection parity established, synthetic data only.",
+        "Advance all nine and remaining catalog implementations, then ordered eight-layer GPU-resident chain; preserve full ASM/eligible GPU coverage. Use old GPU assets only where current parity verified. No scope reduction."
+      ]
+    },
+    {
+      "id": "013-03",
+      "actions": [
+        "Continue 012-A CSV summary without rerunning 011; return actual numeric measurements. Independently continue FT-05/06 and other runnable work; no global stop."
+      ]
+    }
+  ],
+  "acceptance": {
+    "oracle": "current pinned Mail only",
+    "physical": "actual device output, not compile or fallback",
+    "measurements": "raw compile/pipeline timing, SPIR-V size, actual available native resources; distinguish unavailable metrics",
+    "security": "no protection downgrade",
+    "report": "JSON, exact commits, tests, evidence, negative results, remaining blockers and next runnable units"
+  },
+  "restrictions": [
+    "NO_MAIL_SOURCE_CHANGE",
+    "NO_OLD_CSE_TRUE_SOURCE_CHANGE",
+    "NO_PRIVATE_SOURCE_PUBLICATION",
+    "NO_MAIN_MERGE",
+    "NO_DESTRUCTIVE_GIT",
+    "NO_RELAY",
+    "NO_NEW_PAID_SPEND",
+    "NO_SILENT_SCOPE_REDUCTION"
+  ],
+  "status": "ADMIN_AUTHORITY_UPDATE_NOT_LOCAL_BUILD_OR_PHYSICAL_ACCEPTANCE"
+}

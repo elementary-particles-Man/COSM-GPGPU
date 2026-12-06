@@ -1,13 +1,19 @@
 {
   "source_repository": "elementary-particles-Man/COSM-CSE-Mail",
   "source_ref": "main",
-  "source_commit": "b460347aa4623f129498754c665459f44e232e83",
-  "source_tree": "a8f85b25a269dd313fdf3e64f6549d202a85e1c9",
+  "source_commit": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+  "source_tree": "c5731275e3767efdff415d65733b90928abd76b9",
   "import_path": "appendix/cosm-cse-mail",
   "import_method": "git submodule pinned commit",
-  "file_count": 503,
-  "total_bytes": 8940408,
+  "file_count": 533,
+  "total_bytes": 9402502,
   "files": [
+    {
+      "path": ".github/workflows/cse-mail-rust.yml",
+      "mode": "100644",
+      "sha": "5426b66a90fa298d3ff05b7a377380066713e262",
+      "size": 334
+    },
     {
       "path": ".github/workflows/vbs-enclave-formal-build.yml",
       "mode": "100644",
@@ -27,16 +33,22 @@
       "size": 44
     },
     {
+      "path": ".gitmodules",
+      "mode": "100644",
+      "sha": "1b22cb6a0867c97b0b5108486cfab1e53e3ba152",
+      "size": 144
+    },
+    {
       "path": "AGENTS.md",
       "mode": "100644",
-      "sha": "2211c0ba4d5fb3f309dd594c716d0b89660f6517",
-      "size": 5396
+      "sha": "3a9318fb9e679178e3ac90ad85abf45969e2ec87",
+      "size": 10630
     },
     {
       "path": "CSE-Mail_保護実行メモリダンプ耐性_詳細設計書_Rev1_2026-11-17.md",
-      "mode": "100755",
-      "sha": "f5493c6be087c6fdb1fcc3d030bc2080d70ff88b",
-      "size": 44672
+      "mode": "100644",
+      "sha": "0e0b2f1e5a599ee84957ddb0ed9202f487cdb103",
+      "size": 48225
     },
     {
       "path": "CURRENT_HANDOFF_20261116.md",
@@ -47,14 +59,14 @@
     {
       "path": "Cargo.lock",
       "mode": "100755",
-      "sha": "037a99c9382d37cafd3c419281419ec289572ae4",
-      "size": 53720
+      "sha": "bd0450adf2530fd7fd7e7d98a6fa4edaa6d75961",
+      "size": 53982
     },
     {
       "path": "Cargo.toml",
       "mode": "100755",
-      "sha": "b85fc08710cf2dfbafc78e5d2e681f8775f870b0",
-      "size": 1540
+      "sha": "2c32fba3b4d672ff5f2ef36b6b974345b81b6111",
+      "size": 1652
     },
     {
       "path": "Install.bat",
@@ -83,14 +95,14 @@
     {
       "path": "PROTECTED_EXECUTION_BACKEND_SPEC.md",
       "mode": "100644",
-      "sha": "93ba6da647aa8fe506774d43cfb6a3eefc978887",
-      "size": 14902
+      "sha": "d4002d8fa85a9b8175a4e410ead9b52f92d29e62",
+      "size": 18776
     },
     {
       "path": "README.md",
       "mode": "100644",
-      "sha": "348d1c3ba177ba01af7652c1df02e28ab972923b",
-      "size": 47743
+      "sha": "df928ed6c49e0b8bdf526508f7eeca12e02a50bb",
+      "size": 47641
     },
     {
       "path": "TROUBLESHOOTING_GUIDE.md",
@@ -100,9 +112,9 @@
     },
     {
       "path": "TUFF-CSE-Mail_重要情報隔離暗号化_基本設計書_Rev1.md",
-      "mode": "100755",
-      "sha": "2b6e8a9237999bde9da4b881e4b03f7d5a63fee0",
-      "size": 49264
+      "mode": "100644",
+      "sha": "923b8767b05416fcb5a660e1bb8467f3651a24e8",
+      "size": 53162
     },
     {
       "path": "Trush/cse_container.rs",
@@ -173,8 +185,14 @@
     {
       "path": "crates/cse-secret-region/src/lib.rs",
       "mode": "100644",
-      "sha": "5894d104f3e5dec317b0192f886a0c7e3fe3db92",
-      "size": 10528
+      "sha": "f83d99d653f6b0bb665970e8188d4ee534629ac8",
+      "size": 10609
+    },
+    {
+      "path": "crates/cse-secret-region/src/platform.rs",
+      "mode": "100644",
+      "sha": "f3096f2f77b7a2f46c149f6d572f1b1447045205",
+      "size": 1456
     },
     {
       "path": "crates/cse-secret-region/src/policy.rs",
@@ -275,8 +293,8 @@
     {
       "path": "crates/tuff-cse-core/src/cse/chain.rs",
       "mode": "100755",
-      "sha": "890f7d362413a84c03bd173c8c8ae63428c589ea",
-      "size": 4607
+      "sha": "8e532aad6f41c6cda88da03badf91b6053a9f051",
+      "size": 5552
     },
     {
       "path": "crates/tuff-cse-core/src/cse/constants.rs",
@@ -418,9 +436,9 @@
     },
     {
       "path": "crates/tuff-cse-core/src/cse/mod.rs",
-      "mode": "100755",
-      "sha": "ad2ad5a47fd5205521e246b69629c94c2c588ee8",
-      "size": 1364
+      "mode": "100644",
+      "sha": "2ea38114abac448dbbea1743a150cd42e1f385ec",
+      "size": 1386
     },
     {
       "path": "crates/tuff-cse-core/src/cse/organization/mod.rs",
@@ -437,7 +455,7 @@
     {
       "path": "crates/tuff-cse-core/src/cse/p1_07_closeout_tests.rs",
       "mode": "100755",
-      "sha": "3f781595ef4d207fb4b076cf6e4a872a358b9c5b",
+      "sha": "38461caa2421f10d8692d1085f1609992efb39df",
       "size": 8086
     },
     {
@@ -519,10 +537,16 @@
       "size": 6129
     },
     {
+      "path": "crates/tuff-cse-core/src/cse/storage_file.rs",
+      "mode": "100644",
+      "sha": "96b7e3ca06f2e3c7b15fcef4d0cb396d086ce3d9",
+      "size": 14151
+    },
+    {
       "path": "crates/tuff-cse-core/src/cse/tests.rs",
       "mode": "100755",
-      "sha": "a2b83bce5881c37b130ed8e611ccabd9e9c5f6e2",
-      "size": 13319
+      "sha": "5f48d465ee1d741529351796d357d06cf40f1c56",
+      "size": 13788
     },
     {
       "path": "crates/tuff-cse-core/src/cse/unit.rs",
@@ -543,16 +567,40 @@
       "size": 1522
     },
     {
+      "path": "crates/tuff-cse-core/src/key_lifecycle/comm_frame.rs",
+      "mode": "100644",
+      "sha": "c0422877fb694f6b99c602c966b713a56f6bf889",
+      "size": 13020
+    },
+    {
+      "path": "crates/tuff-cse-core/src/key_lifecycle/group_id_record.rs",
+      "mode": "100644",
+      "sha": "212fcfba9a9e1c1d8e4c26f41d90e4a6067f7bb7",
+      "size": 13142
+    },
+    {
+      "path": "crates/tuff-cse-core/src/key_lifecycle/init_comm_record.rs",
+      "mode": "100644",
+      "sha": "1d0f6e44f2fb7ff954d95ecfaf5360df7885321a",
+      "size": 18345
+    },
+    {
+      "path": "crates/tuff-cse-core/src/key_lifecycle/int_record.rs",
+      "mode": "100644",
+      "sha": "0d5a257cbf490a5659f5b57c02bbb4f4053d54f9",
+      "size": 11658
+    },
+    {
       "path": "crates/tuff-cse-core/src/key_lifecycle/mod.rs",
       "mode": "100755",
-      "sha": "27c18d9f8cf7398bd2ab0d3c237a9df743921bde",
-      "size": 1056
+      "sha": "f6ab5ce2513f0ae22b394f9a95e9fb79c1810976",
+      "size": 2450
     },
     {
       "path": "crates/tuff-cse-core/src/key_lifecycle/pure_xor_retrieval.rs",
       "mode": "100644",
-      "sha": "96f7628306a4edbb3f0366eb38947f6bc75b9d29",
-      "size": 57302
+      "sha": "e2633c4306f72a6b711bacc5cf0d32933f800ff5",
+      "size": 60659
     },
     {
       "path": "crates/tuff-cse-core/src/lib.rs",
@@ -581,13 +629,13 @@
     {
       "path": "crates/tuff-cse-core/test-fixtures/engine-kat-network1280.hex",
       "mode": "100644",
-      "sha": "f62eaceff8d446325d5a305e5f10a598230b0aed",
+      "sha": "72f38ecaa56c110399f5494139f59e8103b6542b",
       "size": 2561
     },
     {
       "path": "crates/tuff-cse-core/test-fixtures/engine-kat-storage4096.hex",
       "mode": "100644",
-      "sha": "6939bc7a893ceef4c7be861cfc3a843a00c76939",
+      "sha": "2bf587e1ab68233712e7d9f07a7599307772d668",
       "size": 8193
     },
     {
@@ -647,20 +695,50 @@
     {
       "path": "crates/tuff-cse-protected-engine/Cargo.toml",
       "mode": "100644",
-      "sha": "fd46cf51474c6dbfe2d67fec562dc4c196c06f0c",
-      "size": 500
+      "sha": "bc3f639909e563b210ad3790878444406505136f",
+      "size": 662
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/src/bin/cse-pe-expected-measurement.rs",
+      "mode": "100644",
+      "sha": "4987e00e044fdefefeeda1f8dee97438f86a851d",
+      "size": 998
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/src/comm_handshake.rs",
+      "mode": "100644",
+      "sha": "f4adf58625e057e4cecbd0b1f876d47e33fc8d08",
+      "size": 16180
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/src/comm_key_exchange.rs",
+      "mode": "100644",
+      "sha": "9f52dee5bc36f9f7ac90821be1ee95ba487aca26",
+      "size": 13091
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/src/comm_vault.rs",
+      "mode": "100644",
+      "sha": "d87e81bc0b1af24b6bb5f65187bbc1159a6dc772",
+      "size": 20418
+    },
+    {
+      "path": "crates/tuff-cse-protected-engine/src/expected_measurement.rs",
+      "mode": "100644",
+      "sha": "980be6a1e9592f05ecaded0d27aafd1c436d0a10",
+      "size": 7495
     },
     {
       "path": "crates/tuff-cse-protected-engine/src/lib.rs",
       "mode": "100644",
-      "sha": "fb8a64d1cc974641c25c54ae0c6b1f0bab1dc767",
-      "size": 42641
+      "sha": "92c8c3a80386e133f5c9810b18a3d2c63badf273",
+      "size": 47724
     },
     {
       "path": "crates/tuff-cse-protected-engine/src/pe_measurement.rs",
       "mode": "100644",
-      "sha": "da9a2e5b274fdedb1984b741f95288e61751cc18",
-      "size": 30048
+      "sha": "d301949d38c0b0dac94bd04849dbce1bd2ef96fe",
+      "size": 34247
     },
     {
       "path": "crates/tuff-cse-protected/Cargo.toml",
@@ -671,8 +749,8 @@
     {
       "path": "crates/tuff-cse-protected/src/lib.rs",
       "mode": "100644",
-      "sha": "26d88e1a9d68d1cc13e8434fae60f33404e8d2b1",
-      "size": 28083
+      "sha": "d5c32ba99029b7119633572d5cc4400015f68f5a",
+      "size": 30041
     },
     {
       "path": "crates/tuff-cse-txn/Cargo.toml",
@@ -945,6 +1023,18 @@
       "size": 19478
     },
     {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-F09-CLOSEOUT-001.md",
+      "mode": "100644",
+      "sha": "6d5614767a97eceb18dd4c7cbfe43c91420d68d1",
+      "size": 3320
+    },
+    {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-F09-RESIDUAL-001.md",
+      "mode": "100644",
+      "sha": "6fd7e0a28e85fb625406f46914c23553c76c1e59",
+      "size": 2601
+    },
+    {
       "path": "docs/audit/CSE-MAIL-PROTECTED-FIX-001-R1.md",
       "mode": "100644",
       "sha": "44f6d50468c4a09b6cafa4259ea863290a7aa31f",
@@ -969,34 +1059,34 @@
       "size": 8394
     },
     {
-      "path": "docs/design/CSE-CPU 基本設計書 V1.00.md",
+      "path": "docs/audit/CSE-MAIL-PROTECTED-FIX-003A.md",
       "mode": "100644",
-      "sha": "429683cfd50c55870b08d199dbcec7828503fb63",
-      "size": 66613
+      "sha": "2e934d65ef4469b889cdc88da4863b3c341da5e6",
+      "size": 4018
     },
     {
-      "path": "docs/design/CSE-CPU 詳細設計書 V0.10.md",
+      "path": "docs/audit/CSE-MAIL-PROTECTED-FIX-003B.md",
       "mode": "100644",
-      "sha": "7c70449cee231124562f336c726dae4b3352d27a",
-      "size": 64017
+      "sha": "2c2701212587dfd6bb90c72b4319fbee797ad69d",
+      "size": 2741
+    },
+    {
+      "path": "docs/audit/CSE-MAIL-PROTECTED-TEST-RESTORE-001.md",
+      "mode": "100644",
+      "sha": "ad8cfa4feeceb69e9c3a83e731cea1dcd6a67ef2",
+      "size": 4378
     },
     {
       "path": "docs/design/CSE-CPU_基本設計書_V1.10_20261025.md",
       "mode": "100644",
-      "sha": "fd8038947dac67e54f15811a7e11d01860a42891",
-      "size": 94645
-    },
-    {
-      "path": "docs/design/CSE-CPU_詳細設計書_V0.20_20261023.md",
-      "mode": "100644",
-      "sha": "2e8fbc6444f1b0284429f55eda13043706780041",
-      "size": 76448
+      "sha": "c5f788e02138f6b28c73097f7b0088a602661c3c",
+      "size": 96184
     },
     {
       "path": "docs/design/CSE-CPU_詳細設計書_V0.30_20261025.md",
-      "mode": "100755",
-      "sha": "33de0b592d8c5296431eb1aacab2762a5458f6ce",
-      "size": 103434
+      "mode": "100644",
+      "sha": "18db8b51824f0c76322db4c1926b6839b17ba617",
+      "size": 104971
     },
     {
       "path": "docs/design/CSE-MAIL-DESIGN-016-reconciliation.md",
@@ -1017,28 +1107,94 @@
       "size": 3751
     },
     {
-      "path": "docs/design/CSE-Mail_INSTALLER_EXTERNAL_WIRE_PROPOSAL.md",
+      "path": "docs/design/CSE-Mail_COMM実装契約・Lunaレビュー回答_Rev1.md",
       "mode": "100644",
-      "sha": "a5a54f79e032502ce9478a7615f2a113abcbac07",
-      "size": 2719
+      "sha": "efbeaa01ed104e9b032cdeba9f386e6957e81e0e",
+      "size": 35077
     },
     {
-      "path": "docs/design/CSE-Mail_USB鍵認証シーケンス詳細設計書_Rev2.md",
+      "path": "docs/design/CSE-Mail_COMM現行確定条項・参照索引.md",
       "mode": "100644",
-      "sha": "80be19de5d32a45efc95e6ea7bda27f8269f3ce3",
-      "size": 21080
+      "sha": "99eed7b046ab248e9cf8035aff451cc6e71f1573",
+      "size": 18871
+    },
+    {
+      "path": "docs/design/CSE-Mail_GroupID詳細設計書_Rev1.md",
+      "mode": "100644",
+      "sha": "bba39a132ea5f58f0131a15bdbfb9b6fc4f9c9a4",
+      "size": 4172
+    },
+    {
+      "path": "docs/design/CSE-Mail_INSTALLER_EXTERNAL_WIRE_PROPOSAL.md",
+      "mode": "100644",
+      "sha": "c2eea4312dc49472e9b5969c9de9933e73e63990",
+      "size": 4873
+    },
+    {
+      "path": "docs/design/CSE-Mail_Release_README_template.md",
+      "mode": "100644",
+      "sha": "3c6b4e9a16b3aba961264768ec2e661966ae0686",
+      "size": 10798
+    },
+    {
+      "path": "docs/design/CSE-Mail_Storage4096・Protected接続詳細設計_Rev1.md",
+      "mode": "100644",
+      "sha": "c71348744ecb9d6b10516b2e413b5c4c264626f4",
+      "size": 20232
     },
     {
       "path": "docs/design/CSE-Mail_USB鍵認証シーケンス詳細設計書_Rev4.md",
       "mode": "100644",
-      "sha": "55084bc88df702960f0b6f8d2738c45b297e3e54",
-      "size": 32248
+      "sha": "2a293196cf2f9257ecc6394eb981129e4110034f",
+      "size": 37880
+    },
+    {
+      "path": "docs/design/CSE-Mail_インストーラ詳細設計書_Rev1.md",
+      "mode": "100644",
+      "sha": "4a5db95d3188b0cb75d70052e15ee06890636f1e",
+      "size": 20576
+    },
+    {
+      "path": "docs/design/CSE-Mail_初期通信鍵・ネゴシエーション・鍵交換詳細設計書_Rev1.md",
+      "mode": "100644",
+      "sha": "2e8e8a813fd0ca52f13d34d6a0475a82937a0378",
+      "size": 24582
+    },
+    {
+      "path": "docs/design/CSE-Mail_配布完全性・総合受入詳細設計書_Rev1.md",
+      "mode": "100644",
+      "sha": "cf93982f6dfc0023c3fbaf89b692b10460ade2d6",
+      "size": 15414
     },
     {
       "path": "docs/design/TUFF-CSE-CPU_重要情報隔離暗号化_基本設計書_Rev1.md",
       "mode": "100644",
       "sha": "a5d99325580e415c75779a16f038b2b93201ebc9",
       "size": 32371
+    },
+    {
+      "path": "docs/design/old/CSE-CPU 基本設計書 V1.00.md",
+      "mode": "100644",
+      "sha": "429683cfd50c55870b08d199dbcec7828503fb63",
+      "size": 66613
+    },
+    {
+      "path": "docs/design/old/CSE-CPU 詳細設計書 V0.10.md",
+      "mode": "100644",
+      "sha": "7c70449cee231124562f336c726dae4b3352d27a",
+      "size": 64017
+    },
+    {
+      "path": "docs/design/old/CSE-CPU_詳細設計書_V0.20_20261023.md",
+      "mode": "100644",
+      "sha": "2e8fbc6444f1b0284429f55eda13043706780041",
+      "size": 76448
+    },
+    {
+      "path": "docs/design/old/CSE-Mail_USB鍵認証シーケンス詳細設計書_Rev2.md",
+      "mode": "100644",
+      "sha": "80be19de5d32a45efc95e6ea7bda27f8269f3ce3",
+      "size": 21080
     },
     {
       "path": "fix-001-r1.json",
@@ -1073,26 +1229,26 @@
     {
       "path": "src/autostart_runtime.rs",
       "mode": "100755",
-      "sha": "626411d5c9311053405a3f169a8161ecb9fa4775",
-      "size": 3187
+      "sha": "5e95af92629e5ac01696d76bc1d0dee7f9d35102",
+      "size": 3184
     },
     {
       "path": "src/bin/cse-install.rs",
-      "mode": "100755",
-      "sha": "0c77dd4242d51f0c59c2183b38dd119e5343f7b1",
-      "size": 3148
+      "mode": "100644",
+      "sha": "2e26d9e85a18af6fce912c2007ece2f8dc0214c7",
+      "size": 8327
     },
     {
       "path": "src/bin/cse-install/installer_seed.rs",
       "mode": "100644",
-      "sha": "acc733ee27e0d4fffe7b5a44fa5601d1bc0d10d1",
-      "size": 6252
+      "sha": "6eabc293d557bbf8c4b63551936dfa363b24b978",
+      "size": 7176
     },
     {
       "path": "src/bin/cse-mail.rs",
       "mode": "100755",
-      "sha": "1a0bc96d1d818b06f577631731b036495af948d6",
-      "size": 12961
+      "sha": "f549494a956e7aa88c575aca08cbe6bb855a1c73",
+      "size": 17554
     },
     {
       "path": "src/bin/cse-uninstall.rs",
@@ -1103,8 +1259,8 @@
     {
       "path": "src/bootstrap.rs",
       "mode": "100755",
-      "sha": "131e426c5663fd8c9ef0c629e1690ac5d994229b",
-      "size": 6754
+      "sha": "e14af2aa13adf4a8e6c9ea0944bff7b12a45ac5c",
+      "size": 6664
     },
     {
       "path": "src/cli.rs",
@@ -1113,16 +1269,28 @@
       "size": 3835
     },
     {
+      "path": "src/comm_fixed_fixture.rs",
+      "mode": "100644",
+      "sha": "04c095554c0bd6635f8e5a188c72d2f88a6ad36b",
+      "size": 10805
+    },
+    {
+      "path": "src/comm_init_key.rs",
+      "mode": "100644",
+      "sha": "7eb80f96efd60fae38462dd5ae93aa5b32a43495",
+      "size": 6497
+    },
+    {
       "path": "src/config.rs",
       "mode": "100755",
-      "sha": "c08927313ff2e4c726353dc1fda3de6c721b1444",
-      "size": 4999
+      "sha": "b73b4850b2b7ac118fef6aee6e4601a01a2d0040",
+      "size": 5293
     },
     {
       "path": "src/container_io.rs",
       "mode": "100755",
-      "sha": "3b4ba8033dfb3f06652d75543ae91e7900efdb3b",
-      "size": 13936
+      "sha": "22169d8bcb23d466f31fb56dc256b89ffe690ecf",
+      "size": 21868
     },
     {
       "path": "src/cpu_storage_stream.rs",
@@ -1139,32 +1307,38 @@
     {
       "path": "src/diagnostic.rs",
       "mode": "100644",
-      "sha": "7b8958f66cbdb6231a7d739dc13bfbfa60feb065",
+      "sha": "a52dc28ca69b76dcb06f140714b07ecb87690d54",
       "size": 2951
     },
     {
       "path": "src/executable_integrity.rs",
       "mode": "100644",
-      "sha": "f5ded9ac58be56b1c1ccfade34408a8909c25192",
-      "size": 1907
+      "sha": "f9eca033b5e84387543879d89ba650c971bbbb84",
+      "size": 9364
+    },
+    {
+      "path": "src/group_id.rs",
+      "mode": "100644",
+      "sha": "733e582b24294f3aa5ec359cd00d759ce820d964",
+      "size": 10247
     },
     {
       "path": "src/input_file.rs",
       "mode": "100644",
-      "sha": "bfb63e92babd647d3860ac4567e19183912a00f3",
+      "sha": "2dff6d5634b3ffbc0f49bc4ed390a54cf03c6224",
       "size": 4192
     },
     {
       "path": "src/installer.rs",
       "mode": "100644",
-      "sha": "fe9a8814924f3e4ca53f4cba6b932b652d0a83f4",
-      "size": 9431
+      "sha": "3197df6b424d3c1f9a0156e8071e944eca986e4a",
+      "size": 14400
     },
     {
       "path": "src/installer_persistence.rs",
       "mode": "100644",
-      "sha": "296e3393caea86b4dd9a6ee6bce511ec007de4b6",
-      "size": 19141
+      "sha": "d70c8ba01d976c4cfbc81ce76927bd2192743d03",
+      "size": 46165
     },
     {
       "path": "src/integrity.rs",
@@ -1175,37 +1349,43 @@
     {
       "path": "src/ipv4_record.rs",
       "mode": "100644",
-      "sha": "b20d74b4ef3a7895dce57c5b3ccca219c02eb32d",
+      "sha": "2198eba803b74ab3de35fd7bdc9408fff3242953",
       "size": 1716
     },
     {
       "path": "src/lib.rs",
-      "mode": "100755",
-      "sha": "9f747debb3de13d5152c85549ff5ed14cf844e53",
-      "size": 1751
+      "mode": "100644",
+      "sha": "502c0d08a24276a922aa3ef0b15f6650a33167f5",
+      "size": 3851
     },
     {
       "path": "src/linux_daemon.rs",
       "mode": "100755",
-      "sha": "6b7bffc6cb52d4ec6fe9d210916f2198ec8cfdd2",
-      "size": 3738
+      "sha": "f165598637a7f84e4d8c2d4190fe285a78774767",
+      "size": 4212
     },
     {
       "path": "src/managed_namespace.rs",
       "mode": "100755",
-      "sha": "f79a5850ef069fa725145790ee6a5b1376f39a4e",
-      "size": 8785
+      "sha": "81c1c43c0cec85cecbe73329ff6747a4e9553f67",
+      "size": 8807
+    },
+    {
+      "path": "src/network1280_adapter.rs",
+      "mode": "100644",
+      "sha": "5f3941a110acb74961ad1a30e4ad738021f80497",
+      "size": 5143
     },
     {
       "path": "src/package_access.rs",
       "mode": "100644",
-      "sha": "befd59116cb442c5ec5b978b52c949f49f824ac2",
+      "sha": "de2d3d5a6bc65b3e507e407cce54d8c16d669bee",
       "size": 8798
     },
     {
       "path": "src/peer_alg_bit_response.rs",
       "mode": "100644",
-      "sha": "c7370e9824d49142d94f10e0df0e51d6bef7e458",
+      "sha": "2a16d4c36e6d61d2fa4727bf018bba94beabd126",
       "size": 5163
     },
     {
@@ -1217,49 +1397,49 @@
     {
       "path": "src/peer_alg_challenge_state.rs",
       "mode": "100644",
-      "sha": "1d3733e8f830fcd38cea56f49fbecfcd21c17381",
+      "sha": "f6ae45e84cb5ba6c2aa392e0ff2c8359992a1dd8",
       "size": 4123
     },
     {
       "path": "src/peer_alg_engine_binding.rs",
       "mode": "100644",
-      "sha": "7bd516e3058697b829726b2d5eea0d3d5a60f9eb",
+      "sha": "d1306c70eeb3795f981fbed8a007fb6ff5098db2",
       "size": 2967
     },
     {
       "path": "src/peer_alg_mutual_match.rs",
       "mode": "100644",
-      "sha": "a948aa21900cd09c080e98e3fa77b841a8083d53",
+      "sha": "62c47c443e74af47286114e43fe7aa051f0e4687",
       "size": 2607
     },
     {
       "path": "src/peer_alg_preflight.rs",
       "mode": "100644",
-      "sha": "9dd57e146cf9e2a0f06e813d83328fdcfa9859eb",
+      "sha": "610c5644e8aad8aefc55844758d7f1b29c1ced56",
       "size": 7649
     },
     {
       "path": "src/peer_bilateral_preflight.rs",
       "mode": "100644",
-      "sha": "730a337a16c8396dfab50b0bdeaf15f50f27c45d",
+      "sha": "be51eaefcd08d18142732bb4725f234ad3f509f4",
       "size": 10698
     },
     {
       "path": "src/peer_ipv4_directory.rs",
       "mode": "100644",
-      "sha": "6045b168cac202e6be34d80b24c61d2ec1440a5d",
-      "size": 8484
+      "sha": "ac99509da44c950c43e9fdc45d8d4c0d50cb9832",
+      "size": 8454
     },
     {
       "path": "src/peer_key_directory.rs",
       "mode": "100644",
-      "sha": "8ffbdd32b1dbd89f20b13f4935ec7d4835cbec89",
+      "sha": "61f08827c8fbbf4c8b70f7919545fd56900913ed",
       "size": 8367
     },
     {
       "path": "src/peer_key_page.rs",
       "mode": "100644",
-      "sha": "fbd62e3b422a9ef074f9b575cb7e9404babdcfde",
+      "sha": "68a4d84e6a23a7adf69f112747f062f4790a5b1e",
       "size": 6305
     },
     {
@@ -1271,13 +1451,13 @@
     {
       "path": "src/peer_key_vault.rs",
       "mode": "100644",
-      "sha": "3a17986b4e208991093356f288fb2774a75c0f6f",
+      "sha": "1c0cf454f6e9b278305cac4869f9fb56fd348539",
       "size": 12312
     },
     {
       "path": "src/peer_local_lookup.rs",
       "mode": "100644",
-      "sha": "a5ddf511a7a905c79648e739f4f69ac173ba034e",
+      "sha": "fb0254c2b4543bb9f24ef069e55990c9d7866f80",
       "size": 5052
     },
     {
@@ -1289,8 +1469,8 @@
     {
       "path": "src/process_lock.rs",
       "mode": "100755",
-      "sha": "302d2a97bf0cb61041fc866d8653a12597c5085b",
-      "size": 4251
+      "sha": "44e99506468b541de4ff58c77a5290ca8f535a61",
+      "size": 4279
     },
     {
       "path": "src/protected_cse.rs",
@@ -1301,13 +1481,13 @@
     {
       "path": "src/protected_interfaces.rs",
       "mode": "100644",
-      "sha": "3ad9a0f3f214bc11e268e00c9c9fb43f86869e74",
-      "size": 27167
+      "sha": "11142e19ae867b41d7f6776d3d4a5d744c2315bf",
+      "size": 26951
     },
     {
       "path": "src/recovery.rs",
       "mode": "100755",
-      "sha": "8c093eeff7b85cb0d7df71e42e2f0ce43e77373a",
+      "sha": "ddae71fdcca567cffdb09fc6b4c2464b251be88b",
       "size": 2959
     },
     {
@@ -1319,32 +1499,32 @@
     {
       "path": "src/runtime_startup.rs",
       "mode": "100644",
-      "sha": "82a7590fc5f6ec8599553a4a1935f5d6db95438e",
-      "size": 2612
+      "sha": "af7a486e753077a52501a9069ab4be64f392b440",
+      "size": 2628
     },
     {
       "path": "src/seed23.rs",
       "mode": "100644",
-      "sha": "98c1e59fd2ad24df9770f05248fcabe3e596c6b7",
-      "size": 4571
+      "sha": "be92896cbfec14c2cc88193334fb2f4830679adc",
+      "size": 7941
     },
     {
       "path": "src/shared_peer_key_directory.rs",
       "mode": "100644",
-      "sha": "9c774eb34bbd944aaced6f14895ffec6b03d1f0a",
-      "size": 12055
+      "sha": "2504f82f55024c64dc5c72bab38a4fb950440443",
+      "size": 11979
     },
     {
       "path": "src/staged_output.rs",
       "mode": "100644",
-      "sha": "c863bfc07ef38352d0e37df2dbc80c2ee3da5b7c",
+      "sha": "816cb47d7ceb01f87b6ee9c92b3f7e22c7db8955",
       "size": 7236
     },
     {
       "path": "src/status.rs",
       "mode": "100644",
-      "sha": "0afb112a3f87e00e583a115312c554ba4d32fd47",
-      "size": 34225
+      "sha": "23bfa53023734b91ccb2b5fd70d03ff4d7063e5f",
+      "size": 34203
     },
     {
       "path": "src/storage_stream.rs",
@@ -1355,8 +1535,8 @@
     {
       "path": "src/transparent_bridge.rs",
       "mode": "100755",
-      "sha": "561cbf986591f9f383feee99514393031f89316e",
-      "size": 18445
+      "sha": "d74e0d26ab214234d5bb94df217b0446ec6f3aac",
+      "size": 19210
     },
     {
       "path": "src/usb.rs",
@@ -1367,26 +1547,26 @@
     {
       "path": "src/usb_presence.rs",
       "mode": "100644",
-      "sha": "c9897ffc6f97dd9be36049efce367d261f69fd8b",
-      "size": 10888
+      "sha": "403cac63273ed531681b349196913bf23a146801",
+      "size": 12114
     },
     {
       "path": "src/usb_presence_windows.rs",
       "mode": "100644",
-      "sha": "0e34fcd9a7890263345e311ae3fa1ffd040509d5",
+      "sha": "5dcd7d7d25d4a89fe40fe7d077bb5966ddd4077c",
       "size": 6448
     },
     {
       "path": "src/usb_volume.rs",
       "mode": "100644",
-      "sha": "6f0618d662061850a38b2b7438e59b890a039b91",
+      "sha": "b081ffdd9dc9e8e3e43b3dc9dc583194b5b2dcc8",
       "size": 13630
     },
     {
       "path": "src/windows_service.rs",
       "mode": "100755",
-      "sha": "8f49e4eeb38bb9e533e13983dfbbaa2f611c7864",
-      "size": 1709
+      "sha": "d4e3fb477c15f55c5d4f8d4585425a6b164beacc",
+      "size": 1725
     },
     {
       "path": "tests/cli.rs",
@@ -2975,14 +3155,14 @@
     {
       "path": "vbs/enclave/Cargo.lock",
       "mode": "100644",
-      "sha": "0da88a3e6bba4e230a954ccdb4c60035a43dcedc",
-      "size": 27387
+      "sha": "6abc18bfd9f2b9f3b3f09f51761648ea51c35753",
+      "size": 32140
     },
     {
       "path": "vbs/enclave/Cargo.toml",
       "mode": "100644",
-      "sha": "3bb7ee64643baea833cdf7532dcb38957c45c1d9",
-      "size": 835
+      "sha": "1f5ca64c19f33205af1bf14cc17951bd33f1f678",
+      "size": 842
     },
     {
       "path": "vbs/enclave/build.rs",
@@ -2993,8 +3173,8 @@
     {
       "path": "vbs/enclave/src/lib.rs",
       "mode": "100644",
-      "sha": "1ab635968e83036482a08b359e16afd407105a28",
-      "size": 199192
+      "sha": "3b2168cb76dd38b90c8ec0909e63f46db26616e9",
+      "size": 215075
     },
     {
       "path": "vbs/enclave/tuff_vbs_enclave.def",
@@ -3017,8 +3197,8 @@
     {
       "path": "vbs/host/src/lib.rs",
       "mode": "100644",
-      "sha": "0e6995a099db6d4dcfaed83e9fd67bfd75d768c7",
-      "size": 43984
+      "sha": "cb6d6f40c1921d852864ddc9d153a3c966a32fce",
+      "size": 44216
     },
     {
       "path": "vbs/host/src/main.rs",
@@ -3026,14 +3206,5 @@
       "sha": "64556b403d0dcbaea2877e331d7f10d25dd3af8a",
       "size": 13865
     }
-  ],
-  "authority": "CSE-Mail is the complete CSE implementation and primary source for cryptography, memory-dump resistance and process integrity; CSE+TRUE is historical GPU execution asset source only.",
-  "validation": {
-    "source_tree_inventory": "VERIFIED",
-    "source_content_full_review": "NOT_RUN",
-    "submodule_checkout": "NOT_RUN",
-    "build": "NOT_RUN",
-    "gpu_integration": "NOT_RUN",
-    "asm_transcription": "OUT_OF_SCOPE"
-  }
+  ]
 }
