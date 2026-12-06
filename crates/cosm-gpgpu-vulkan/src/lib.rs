@@ -2462,6 +2462,89 @@ mod tests {
         }
     }
 
+    // Synthetic public metadata only. One packed dispatch exposes many
+    // workgroups without changing the production shader or CSE semantics.
+    // This is a transport/dispatch scaling probe, NOT a CSE benchmark.
+    #[tokio::test]
+    #[ignore = "requires physical Vulkan GPU; packed-unit scaling probe"]
+    async fn manycore_packed_dispatch_physical_sweep() {
+        const UNIT_BYTES: [usize; 2] = [1280, 4096];
+        const UNIT_COUNTS: [usize; 7] = [1, 4, 16, 64, 256, 512, 1024];
+        const REPEATS: usize = 3;
+        const WARMUP: usize = 4;
+        const SAMPLES: usize = 16;
+        println!("FT04_PACKED_CSV,repeat,unit_bytes,units,words,groups,iteration,phase,submit_ns,wait_ns,host_observed_ns,readback_oracle_ns,cleanup_ns,allocated_pairs_delta,reused_pairs_delta,idle_bytes");
+        for repeat in 0..REPEATS {
+            for unit_bytes in UNIT_BYTES {
+                for offset in 0..UNIT_COUNTS.len() {
+                    let units = UNIT_COUNTS[(offset + repeat) % UNIT_COUNTS.len()];
+                    let bytes = unit_bytes.checked_mul(units).unwrap();
+                    assert!(bytes <= MAX_GPU_PAYLOAD_BYTES);
+                    let words = bytes / 4;
+                    assert!(words <= MAX_SURFACE_WORDS);
+                    let groups = words.div_ceil(64);
+                    let backend = VulkanBackend::with_idle_pool_capacity(VulkanBackendConfig {
+                        enable_vulkan: true,
+                        submit_timeout: Duration::from_millis(MAX_TIMEOUT_MS),
+                        ..test_config()
+                    }, 4);
+                    assert!(backend.initialize().compute_available);
+                    for iteration in 0..(1 + WARMUP + SAMPLES) {
+                        // Distinct unit signatures, tails and wraparound.
+                        let input: Vec<u32> = (0..words).map(|i| {
+                            let unit = i / (unit_bytes / 4);
+                            let within = i % (unit_bytes / 4);
+                            if within == 0 { u32::MAX } else {
+                                (unit as u32).wrapping_mul(0x9e3779b9)
+                                    .wrapping_add(within as u32)
+                                    .wrapping_add(iteration as u32)
+                            }
+                        }).collect();
+                        let mut expected = input.clone();
+                        cosm_gpgpu_core::increment_u32_scalar(&mut expected);
+                        let mut request = submission(VulkanWorkloadClass::AuditScan, bytes, Some(input));
+                        request.requires_zeroize = true;
+                        request.timeout = Duration::from_millis(MAX_TIMEOUT_MS);
+                        let before = backend.buffer_reuse_metrics();
+                        let started = Instant::now();
+                        let handle = backend.submit_batch(request);
+                        let submit_ns = started.elapsed().as_nanos();
+                        assert_eq!(handle.path, VulkanExecutionPath::Vulkan);
+                        let wait_started = Instant::now();
+                        {
+                            let inner = backend.inner.lock();
+                            let stored = inner.submissions.get(&handle_key(handle)).unwrap();
+                            let remaining = stored.deadline.saturating_duration_since(Instant::now());
+                            let timeout_ns = remaining.as_nanos().min(u64::MAX as u128) as u64;
+                            let device = inner.device.as_ref().unwrap();
+                            unsafe { device.wait_for_fences(&[stored.fence], true, timeout_ns) }.unwrap();
+                        }
+                        let wait_ns = wait_started.elapsed().as_nanos();
+                        let observed_ns = started.elapsed().as_nanos();
+                        assert_eq!(backend.poll_completion(handle), VulkanPollStatus::Completed);
+                        let readback_started = Instant::now();
+                        assert_completed_gpu_output(&backend, handle, &expected).await;
+                        let readback_ns = readback_started.elapsed().as_nanos();
+                        let cleanup_started = Instant::now();
+                        assert_eq!(backend.wait_for_completion(handle).await.path, VulkanExecutionPath::Vulkan);
+                        let cleanup_ns = cleanup_started.elapsed().as_nanos();
+                        let after = backend.buffer_reuse_metrics();
+                        assert_eq!(backend.metrics().quarantined_gpu_submissions, 0);
+                        assert_eq!(backend.metrics().current_gpu_allocation_bytes, 0);
+                        assert!(after.total_owned_bytes <= MAX_TOTAL_GPU_ALLOCATION_BYTES);
+                        let phase = if iteration == 0 {"cold"} else if iteration <= WARMUP {"warmup"} else {"warm"};
+                        println!("FT04_PACKED_CSV,{repeat},{unit_bytes},{units},{words},{groups},{iteration},{phase},{submit_ns},{wait_ns},{observed_ns},{readback_ns},{cleanup_ns},{},{},{}",
+                            after.allocated_pairs - before.allocated_pairs,
+                            after.reused_pairs - before.reused_pairs, after.idle_bytes);
+                    }
+                    assert_eq!(backend.metrics().completed_vulkan_submissions, (1+WARMUP+SAMPLES) as u64);
+                    assert_eq!(backend.buffer_reuse_metrics().allocated_pairs, 1);
+                    assert_eq!(backend.command_reuse_metrics().recorded_commands, 1);
+                }
+            }
+        }
+    }
+
     fn test_config() -> VulkanBackendConfig {
         VulkanBackendConfig {
             enable_vulkan: false,

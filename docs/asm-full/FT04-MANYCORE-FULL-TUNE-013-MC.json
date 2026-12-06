@@ -1,0 +1,67 @@
+{
+  "schema": "cosm-gpgpu-manycore-full-tune/1",
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "013-MC",
+  "priority": "P0",
+  "supplements": "013; retain all earlier FT-00..09 and A0..A7 coverage",
+  "authority": {
+    "mail": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+    "historical": "4a4c210b18c5aa29663c36cd96db27be17e7ccf8",
+    "rule": "Mail Rust unchanged, private authorized local development, no old shader accepted merely by matching IDs"
+  },
+  "goal": "MAXIMUM_PHYSICAL_MANYCORE_UTILIZATION_WITH_EXACT_CSE_AND_FULL_ASM; optimize actual latency and sustained throughput separately; never impose a fixed occupancy or CPU-only crossover policy",
+  "tasks": [
+    {
+      "id": "MC-01",
+      "scope": "INTRA_UNIT",
+      "execute": [
+        "For the first Mail-matched P3-08C primitive, inspect historical lane-0 mask code and current oracle dependencies. Implement a cooperative candidate; preserve serial dependencies within each hash message and HKDF expand chain.",
+        "Parallelize independent digest state operations, message preparation, XOR, permitted block/word operations and BLAKE3 independent chunks with exact tree ordering; compare subgroup and workgroup cooperation with lane-per-independent-unit. No invented cryptographic parallelism, no approximate transforms.",
+        "Sweep supported subgroup/workgroup widths 32/64/128/256 where legal, lane mappings, register/LDS layout, unroll factors, scalar/vector instructions. Match full outputs, not just round trips."
+      ]
+    },
+    {
+      "id": "MC-02",
+      "scope": "INTER_UNIT",
+      "execute": [
+        "Implement actual multi-unit CSE dispatch with explicit independent unit offsets and bounds, one workgroup or subgroup per unit as candidate; preserve per-unit context, key/round-material ownership, canonical ID and result identity.",
+        "Pack naturally available requests by compatible ready pipeline and size; stable scatter to original order, independent generation/authorization; no waiting to fill batch, N=1 retained.",
+        "Compare AoS/SoA/tiled layouts, workgroup-per-unit and several units/workgroup, multiple queues only if physically supported. Sweep natural batch N=1/2/4/8/16/32/64/128/256/512/1024 and larger within existing byte/slot/dispatch limits. Record actual workgroups and independent units; never call synthetic increment CSE performance."
+      ]
+    },
+    {
+      "id": "MC-03",
+      "scope": "RESIDENT_CHAIN",
+      "execute": [
+        "Implement exact ordered eight-layer resident path using per-unit current Mail chain plan; different units may have different plans. Group compatible work by ready pipeline without reordering layers within any unit. Compare eight separate launches, one recorded multi-dispatch command, partial fusion and full fusion where dependencies and protection allow.",
+        "Keep intermediates resident, no unnecessary H2D/D2H; explicit synchronization and alias ownership, exact reverse layer order for decrypt; verify every layer and final 1280/4096 result against Mail. No plaintext or real secret GPU execution until existing protection equivalence verified."
+      ]
+    },
+    {
+      "id": "MC-04",
+      "scope": "PHYSICAL_NATIVE_FULL_TUNE",
+      "execute": [
+        "Measure actual GPU timestamps when supported (timestampValidBits/period and wrap, completion), host latency separately, unit/s and bytes/s, per-stage transfer/cleanup, VGPR/SGPR/LDS/scratch, occupancy and available memory/VALU counters. Missing counters not global blocker. Compare strongest release Rust and strongest prior GPU baseline with equal semantics and cleanup.",
+        "Use compiler ISA then SPIR-V assembly/native RDNA candidates; apply instruction fusion and bitslice/fixslice only when equivalent. Sweep resource/occupancy tradeoffs, no fixed VGPR cap. NVIDIA/Intel/AMD other targets independently as hardware becomes available. Preserve all eligible CSE, tensor, KAIRO and Native/BAREMETAL work.",
+        "Run manycore_packed_dispatch_physical_sweep as independent synthetic transport scaling test; do not substitute for real CSE tests or delay first CSE implementation."
+      ]
+    }
+  ],
+  "acceptance": [
+    "Current Mail per-mask/per-layer/full chain bit equality, both directions, 1280/4096, current KAT and negative tests.",
+    "No protection or ownership downgrade; synthetic inputs until protected route proven; no public private-derived source.",
+    "Real physical GPU identity, raw times and counters, compare same workload and cleanup; retain negative results and only accept measured improvements.",
+    "Report actual changed symbols, commits, tests, coverage, next independent implementation. Do not return only plan or repeat FT02 baseline."
+  ],
+  "policy": [
+    "NO_MAIN_MERGE",
+    "NO_PRIVATE_SOURCE_PUBLICATION",
+    "NO_MAIL_SOURCE_CHANGE",
+    "NO_OLD_CSE_TRUE_SOURCE_CHANGE",
+    "NO_RELAY",
+    "NO_NEW_PAID_SPEND",
+    "NO_DESTRUCTIVE_GIT",
+    "CONTINUE_INDEPENDENT_TASKS",
+    "NO_SCOPE_REDUCTION"
+  ]
+}
