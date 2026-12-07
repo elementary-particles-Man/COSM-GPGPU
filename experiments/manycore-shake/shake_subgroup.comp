@@ -1,6 +1,7 @@
 #version 450
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_ballot : require
 // Experimental register-resident state; one message per workgroup.
 // Only subgroup 0 participates. All its active invocations execute every
 // shuffle, including lanes 25..31 (and any higher lanes). Sources 0..24
@@ -61,6 +62,9 @@ uint truncate_word(uint v,uint n,uint off){
 }
 void main(){
  if(gl_SubgroupID!=0u || gl_SubgroupSize<32u)return;
+ // Reject a partial subgroup with any required source lane inactive.
+ // Uniform ballot check before any shuffle; the harness will fail parity.
+ if((subgroupBallot(true).x & 0x01ffffffu)!=0x01ffffffu)return;
  uint lane=gl_SubgroupInvocationID, id=gl_WorkGroupID.x;
  uint length=uint(data.w.length());
  if(length<4u)return;

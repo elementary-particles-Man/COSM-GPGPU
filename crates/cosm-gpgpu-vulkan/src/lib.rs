@@ -759,9 +759,9 @@ impl VulkanBackend {
             unsafe { instance.get_physical_device_properties2(physical_device, &mut properties) };
             if subgroup.subgroup_size < 32
                 || !subgroup.supported_stages.contains(vk::ShaderStageFlags::COMPUTE)
-                || !subgroup.supported_operations.contains(vk::SubgroupFeatureFlags::BASIC | vk::SubgroupFeatureFlags::SHUFFLE)
+                || !subgroup.supported_operations.contains(vk::SubgroupFeatureFlags::BASIC | vk::SubgroupFeatureFlags::SHUFFLE | vk::SubgroupFeatureFlags::BALLOT)
             {
-                return Err("compute subgroup shuffle unavailable".into());
+                return Err("compute subgroup shuffle/ballot unavailable".into());
             }
             println!("SHAKE_SUBGROUP_CAPS,size={},operations={:?}", subgroup.subgroup_size, subgroup.supported_operations);
         }
