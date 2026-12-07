@@ -1,0 +1,88 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+// Experimental register-resident state; one message per workgroup.
+// Only subgroup 0 participates. All its active invocations execute every
+// shuffle, including lanes 25..31 (and any higher lanes). Sources 0..24
+// must be active; host requires a compute shuffle subgroup >=32.
+// Generic public SHAKE128/256, FIPS 202. No CSE-specific key or wire layout.
+// One workgroup per independent message, 25 lanes per Keccak-f[1600].
+// 64-bit state words represented as (low, high) u32 to avoid shaderInt64.
+#ifndef WG_SIZE
+#define WG_SIZE 32
+#endif
+layout(local_size_x=WG_SIZE,local_size_y=1,local_size_z=1) in;
+layout(set=0,binding=0,std430) buffer Data { uint w[]; } data;
+const uint rho[25]=uint[25](0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14);
+const uvec2 rc[24]=uvec2[24](
+uvec2(0x00000001u,0u),uvec2(0x00008082u,0u),uvec2(0x0000808au,0x80000000u),uvec2(0x80008000u,0x80000000u),
+uvec2(0x0000808bu,0u),uvec2(0x80000001u,0u),uvec2(0x80008081u,0x80000000u),uvec2(0x00008009u,0x80000000u),
+uvec2(0x0000008au,0u),uvec2(0x00000088u,0u),uvec2(0x80008009u,0u),uvec2(0x8000000au,0u),
+uvec2(0x8000808bu,0u),uvec2(0x0000008bu,0x80000000u),uvec2(0x00008089u,0x80000000u),uvec2(0x00008003u,0x80000000u),
+uvec2(0x00008002u,0x80000000u),uvec2(0x00000080u,0x80000000u),uvec2(0x0000800au,0u),uvec2(0x8000000au,0x80000000u),
+uvec2(0x80008081u,0x80000000u),uvec2(0x00008080u,0x80000000u),uvec2(0x80000001u,0u),uvec2(0x80008008u,0x80000000u));
+uvec2 rol(uvec2 v,uint n) {
+ if(n==0u)return v;
+ if(n==32u)return v.yx;
+ if(n>32u){v=v.yx;n-=32u;}
+ return (v<<n)|(v.yx>>(32u-n));
+}
+uvec2 permute(uvec2 a,uint lane){
+ // Map unused lanes onto valid indices for uniform, defined shuffle sources.
+ uint logical=lane%25u,x=logical%5u,y=logical/5u;
+ uint pi_source=(x+3u*y)%5u+5u*x;
+ for(uint r=0u;r<24u;r++){
+  uvec2 c=subgroupShuffle(a,x)^subgroupShuffle(a,x+5u)^
+          subgroupShuffle(a,x+10u)^subgroupShuffle(a,x+15u)^
+          subgroupShuffle(a,x+20u);
+  uvec2 d=subgroupShuffle(c,(x+4u)%5u)^rol(subgroupShuffle(c,(x+1u)%5u),1u);
+  uvec2 rotated=rol(a^d,rho[logical]);
+  uvec2 b=subgroupShuffle(rotated,pi_source);
+  uvec2 b1=subgroupShuffle(b,(x+1u)%5u+5u*y);
+  uvec2 b2=subgroupShuffle(b,(x+2u)%5u+5u*y);
+  a=b^((~b1)&b2);
+  if(lane==0u)a^=rc[r];
+ }
+ return a;
+}
+uint load_padded(uint base,uint pos,uint n,uint block,uint rate){
+ uint v=0u;
+ for(uint j=0u;j<4u;j++){
+  uint i=pos+j;
+  if(i<n)v|=((data.w[base+i/4u]>>(8u*(i%4u)))&255u)<<(8u*j);
+  else if(i==n)v|=0x1fu<<(8u*j);
+  if(block==n/rate && i==block*rate+rate-1u)v^=0x80u<<(8u*j);
+ }
+ return v;
+}
+uint truncate_word(uint v,uint n,uint off){
+ uint remain=n-off;
+ return remain>=4u?v:v&((1u<<(8u*remain))-1u);
+}
+void main(){
+ if(gl_SubgroupID!=0u || gl_SubgroupSize<32u)return;
+ uint lane=gl_SubgroupInvocationID, id=gl_WorkGroupID.x;
+ uint length=uint(data.w.length());
+ if(length<4u)return;
+ uint count=data.w[0],n=data.w[1],out_n=data.w[2],rate=data.w[3];
+ if((rate!=136u&&rate!=168u)||n>4096u||out_n==0u||out_n>4096u||id>=count)return;
+ uint in_words=(n+3u)/4u,out_words=(out_n+3u)/4u,stride=in_words+out_words;
+ if(count>(length-4u)/stride)return;
+ uint base=4u+id*stride;
+ uvec2 a=uvec2(0u);
+ for(uint block=0u;block<=n/rate;block++){
+  if(lane<rate/8u){
+   uint pos=block*rate+lane*8u;
+   a^=uvec2(load_padded(base,pos,n,block,rate),load_padded(base,pos+4u,n,block,rate));
+  }
+  a=permute(a,lane);
+ }
+ for(uint off=0u;off<out_n;off+=rate){
+  if(lane<rate/8u){
+   uint p=off+lane*8u;
+   if(p<out_n)data.w[base+in_words+p/4u]=truncate_word(a.x,out_n,p);
+   if(p+4u<out_n)data.w[base+in_words+p/4u+1u]=truncate_word(a.y,out_n,p+4u);
+  }
+  if(off+rate<out_n)a=permute(a,lane);
+ }
+}

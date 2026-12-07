@@ -290,6 +290,8 @@ struct VulkanBackendInner {
     #[cfg(test)]
     experimental_dispatch_groups: Option<u32>,
     #[cfg(test)]
+    experimental_subgroup_probe: bool,
+    #[cfg(test)]
     physical_stage_samples: VecDeque<PhysicalStageSample>,
 }
 
@@ -601,6 +603,8 @@ impl VulkanBackend {
                 #[cfg(test)]
                 experimental_dispatch_groups: None,
                 #[cfg(test)]
+                experimental_subgroup_probe: false,
+                #[cfg(test)]
                 physical_stage_samples: VecDeque::new(),
             }),
         }
@@ -705,10 +709,16 @@ impl VulkanBackend {
         let app_name = CString::new("Waybroker")?;
         let engine_name = CString::new("TUFF-Xwin")?;
 
+        #[cfg(test)]
+        let api_version = if inner.experimental_subgroup_probe {
+            vk::API_VERSION_1_1
+        } else { vk::API_VERSION_1_0 };
+        #[cfg(not(test))]
+        let api_version = vk::API_VERSION_1_0;
         let app_info = vk::ApplicationInfo::builder()
             .application_name(&app_name)
             .engine_name(&engine_name)
-            .api_version(vk::API_VERSION_1_0);
+            .api_version(api_version);
         let create_info = vk::InstanceCreateInfo::builder().application_info(&app_info);
 
         let instance = unsafe {
@@ -739,6 +749,22 @@ impl VulkanBackend {
             .ok_or("No compute-capable GPU found")?;
 
         let device_properties = unsafe { instance.get_physical_device_properties(physical_device) };
+        #[cfg(test)]
+        if inner.experimental_subgroup_probe {
+            if device_properties.api_version < vk::API_VERSION_1_1 {
+                return Err("subgroup probe requires Vulkan 1.1 device".into());
+            }
+            let mut subgroup = vk::PhysicalDeviceSubgroupProperties::default();
+            let mut properties = vk::PhysicalDeviceProperties2::builder().push_next(&mut subgroup).build();
+            unsafe { instance.get_physical_device_properties2(physical_device, &mut properties) };
+            if subgroup.subgroup_size < 32
+                || !subgroup.supported_stages.contains(vk::ShaderStageFlags::COMPUTE)
+                || !subgroup.supported_operations.contains(vk::SubgroupFeatureFlags::BASIC | vk::SubgroupFeatureFlags::SHUFFLE)
+            {
+                return Err("compute subgroup shuffle unavailable".into());
+            }
+            println!("SHAKE_SUBGROUP_CAPS,size={},operations={:?}", subgroup.subgroup_size, subgroup.supported_operations);
+        }
         let device_name = unsafe {
             CStr::from_ptr(device_properties.device_name.as_ptr()).to_string_lossy().into_owned()
         };
@@ -2596,6 +2622,8 @@ mod tests {
             let backend = VulkanBackend::with_idle_pool_capacity(VulkanBackendConfig {
                 enable_vulkan:true, submit_timeout:Duration::from_millis(MAX_TIMEOUT_MS), ..test_config()
             },4);
+            backend.inner.lock().experimental_subgroup_probe =
+                std::env::var("COSM_SHAKE_SUBGROUP").as_deref() == Ok("1");
             assert!(backend.initialize().compute_available);
             let compile_ns = {
                 let mut inner = backend.inner.lock();

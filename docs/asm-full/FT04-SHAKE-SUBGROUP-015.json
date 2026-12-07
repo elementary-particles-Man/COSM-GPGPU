@@ -1,0 +1,26 @@
+{
+  "order_id": "015",
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "preserves": "014 local layer implementations and all prior physical results",
+  "tasks": [
+    {
+      "id": "015-01",
+      "action": "Integrate test-only subgroup probe and generic public SHAKE shader; build glslc -O --target-env=vulkan1.1 -DWG_SIZE=32 and 64; spirv-val --target-env vulkan1.1. Set COSM_SHAKE_SUBGROUP=1 only for subgroup variant. Run model and quick/full physical fixture tests, with isolated process timeout. Compare with 014 exact LDS baseline."
+    },
+    {
+      "id": "015-02",
+      "action": "On local 7aeffae layer source (not available to ADMIN), transplant register-resident permute into a separate cooperative layer variant. Preserve per-unit offsets, round material, direction, final swap, all existing parity and scrub; ensure no divergent subgroup shuffle or missing storage synchronization. Physical parity for all 014 IDs/sizes/counts; compare exact equal cleanup. Retain baseline if candidate loses."
+    },
+    {
+      "id": "015-03",
+      "action": "Continue independent current Mail SHAKE Wide-Block/Unbalanced IDs 136,156,205, dual primitive 42,197 after actual catalog and construction verification; SHA3/HKDF and other AES/ChaCha/BLAKE/ECC units independently. Full resident eight-layer path stays in scope. Do not repeat successful 014 tests except relevant regressions."
+    }
+  ],
+  "measure": [
+    "host stage and actual GPU timestamp where supported",
+    "native VGPR/SGPR/LDS/scratch/code, actual subgroup mode (WG32 does not prove Wave32)",
+    "N=1 and full batch both directions",
+    "actual complete submit-to-cleanup throughput; fence-only separate"
+  ],
+  "policy": "No private source or vectors published; no Mail changes, no production route until protection parity; no main merge, no destructive git, no Relay, no new paid spend; independent work continues."
+}
