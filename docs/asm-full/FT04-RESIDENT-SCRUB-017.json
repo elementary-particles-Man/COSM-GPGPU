@@ -1,0 +1,35 @@
+{
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "017",
+  "authority": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+  "local_checkpoint": "bea53cb",
+  "status": "ADMIN_TEST_CANDIDATE_NOT_COMPILED",
+  "tasks": [
+    {
+      "id": "017-01",
+      "actions": [
+        "Integrate only this delta into actual local source preserving 016 kernels, timestamp and host stages. Run full_allocation_scrub_physical_sweep --release --ignored --nocapture --test-threads=1 independently for COSM_SCRUB_CACHED=0/1 and COSM_SCRUB_GPU_FILL=0/1. Strict cached mode must report unavailable if no compatible coherent cached type; no hidden substitution. Record raw 136 rows per supported mode. GPU fill only when allocation_size==payload_size and exact whole buffer coverage; otherwise retain original full CPU scrub. Check zero across entire allocation before reuse outside timed cleanup. Retain per-mode memory flags, fill_used and fallback counts.",
+        "Audit existing teardown and completion failure semantics before production adoption: current release caller can return Vulkan result after quarantine; Drop ignores device_wait_idle result. Do not count that as cleanup success. Candidate owns second command/fence through quarantine; explicitly test pending timeout/reap, submit/device loss, no reuse and safe teardown, use fault injection not real keys. Candidate test-only until accepted. No claim full scrub of driver-internal state or physical VRAM remanence.",
+        "After physical A/B, optimize verified fill command/fence reuse and cached or device-local+cached staging. Full allocation padding must remain covered (separate backing buffer sized to full allocation or verified host wipe remainder; budget all buffers). Preserve result availability before scrub, readback and complete ownership, no staging of real secrets before established protection. Measure actual compute, transfer, readback and cleanup; no benchmark verify removed from parity tests."
+      ]
+    },
+    {
+      "id": "017-02",
+      "actions": [
+        "Implement first all-eight-layer GPU-resident synthetic chain for an actual Mail-derived plan whose eight IDs all have verified kernels (search deterministic synthetic contexts, never change chain derivation or catalog). If no naturally matching plan, continue missing kernel implementations; separate forced test-plan orchestration from genuine Mail chain parity. Use exact 1280/4096 and reverse order, device-resident intermediate buffers, per-layer correct material/context and barriers, final readback then complete scrub. Compare separate launches, single command multiple dispatch, no intermediate host copy; preserve generation/error/authorization and full cleanup. Distinguish ECC-Material layer from ECC scalar generation; no claim full ECC arithmetic GPU acceptance.",
+        "Preserve existing 24 IDs. Advance BLAKE2/BLAKE3 134/153/165/217 and AES XTS/CBC/XEX/CTR 24/120/142/179 only after exact current descriptor/executor check. Continue all other catalog IDs and FT-05/06/07/08/09 independently."
+      ]
+    }
+  ],
+  "report": "actual commits, raw stage times, memory flags, full allocation wipe parity, failure/ownership evidence, current Mail genuine chain parity, new ID coverage, next runnable work; no fake PASS",
+  "restrictions": [
+    "NO_MAIL_SOURCE_CHANGE",
+    "NO_PRIVATE_SOURCE_PUBLICATION",
+    "NO_PROTECTION_DOWNGRADE",
+    "NO_PRODUCTION_ROUTE_WITHOUT_ACCEPTANCE",
+    "NO_MAIN_MERGE",
+    "NO_DESTRUCTIVE_GIT",
+    "NO_RELAY",
+    "NO_NEW_PAID_SPEND"
+  ]
+}

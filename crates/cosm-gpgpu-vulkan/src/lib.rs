@@ -292,6 +292,12 @@ struct VulkanBackendInner {
     #[cfg(test)]
     experimental_subgroup_probe: bool,
     #[cfg(test)]
+    experimental_cached_memory: bool,
+    #[cfg(test)]
+    experimental_gpu_scrub: bool,
+    #[cfg(test)]
+    experimental_fill_count: u64,
+    #[cfg(test)]
     physical_stage_samples: VecDeque<PhysicalStageSample>,
 }
 
@@ -342,6 +348,8 @@ struct PhysicalStageSample {
 struct VulkanStoredSubmission {
     #[cfg(test)]
     physical_stages: Option<PhysicalStageSample>,
+    #[cfg(test)]
+    scrub_pending: Option<(vk::CommandBuffer, vk::Fence)>,
     workload: VulkanWorkloadClass,
     fence: vk::Fence,
     buffer: vk::Buffer,
@@ -509,6 +517,8 @@ impl<'a> PendingGpuResources<'a> {
         let stored = VulkanStoredSubmission {
             #[cfg(test)]
             physical_stages: None,
+            #[cfg(test)]
+            scrub_pending: None,
             workload,
             fence: self.fence,
             buffer: self.buffer,
@@ -604,6 +614,12 @@ impl VulkanBackend {
                 experimental_dispatch_groups: None,
                 #[cfg(test)]
                 experimental_subgroup_probe: false,
+                #[cfg(test)]
+                experimental_cached_memory: false,
+                #[cfg(test)]
+                experimental_gpu_scrub: false,
+                #[cfg(test)]
+                experimental_fill_count: 0,
                 #[cfg(test)]
                 physical_stage_samples: VecDeque::new(),
             }),
@@ -1054,9 +1070,14 @@ impl VulkanBackend {
         if pending.buffer == vk::Buffer::null() {
             #[cfg(test)]
             let started = stage_start();
+            let usage = vk::BufferUsageFlags::STORAGE_BUFFER;
+            #[cfg(test)]
+            let usage = if inner.experimental_gpu_scrub {
+                usage | vk::BufferUsageFlags::TRANSFER_DST
+            } else { usage };
             let buffer_info = vk::BufferCreateInfo::builder()
                 .size(payload_size)
-                .usage(vk::BufferUsageFlags::STORAGE_BUFFER)
+                .usage(usage)
                 .sharing_mode(vk::SharingMode::EXCLUSIVE);
             pending.buffer = unsafe { device.create_buffer(&buffer_info, None)? };
             let memory_requirements = unsafe { device.get_buffer_memory_requirements(pending.buffer) };
@@ -1085,15 +1106,23 @@ impl VulkanBackend {
             let instance = inner.instance.as_ref().ok_or(SubmitError::Contract("instance missing"))?;
             let memory_properties =
                 unsafe { instance.get_physical_device_memory_properties(inner.physical_device) };
+            let required = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+            #[cfg(test)]
+            let required = if inner.experimental_cached_memory {
+                required | vk::MemoryPropertyFlags::HOST_CACHED
+            } else { required };
             let memory_type_index = (0..memory_properties.memory_type_count)
                 .find(|&index| {
                     (memory_requirements.memory_type_bits & (1 << index)) != 0
-                        && memory_properties.memory_types[index as usize].property_flags.contains(
-                            vk::MemoryPropertyFlags::HOST_VISIBLE
-                                | vk::MemoryPropertyFlags::HOST_COHERENT,
-                        )
+                        && memory_properties.memory_types[index as usize].property_flags.contains(required)
                 })
-                .ok_or(SubmitError::Contract("no host-visible coherent memory type"))?;
+                .ok_or(SubmitError::Contract("no compatible required host memory type"))?;
+            #[cfg(test)]
+            if inner.experimental_cached_memory || inner.experimental_gpu_scrub {
+                println!("FT04_SCRUB_MEMORY,index={},flags={:?},payload={},allocation={}",
+                    memory_type_index, memory_properties.memory_types[memory_type_index as usize].property_flags,
+                    payload_size, memory_requirements.size);
+            }
             let allocation_info = vk::MemoryAllocateInfo::builder()
                 .allocation_size(memory_requirements.size)
                 .memory_type_index(memory_type_index);
@@ -1699,6 +1728,8 @@ fn release_gpu_submission(
     inner: &mut VulkanBackendInner,
     submission: VulkanStoredSubmission,
 ) -> Result<(), VulkanStoredSubmission> {
+    #[cfg(test)]
+    let mut submission = submission;
     let Some(device) = inner.device.clone() else {
         return Err(submission);
     };
@@ -1706,7 +1737,21 @@ fn release_gpu_submission(
     let mut physical_stages = submission.physical_stages;
     #[cfg(test)]
     let zeroize_started = (physical_stages.is_some() && submission.requires_zeroize).then(Instant::now);
-    if submission.requires_zeroize
+    #[cfg(test)]
+    let fill_eligible = inner.experimental_gpu_scrub
+        && submission.requires_zeroize && submission.payload_size == submission.allocation_size
+        && submission.allocation_size != 0 && submission.allocation_size % 4 == 0
+        && submission.buffer != vk::Buffer::null();
+    #[cfg(not(test))]
+    let fill_eligible = false;
+    #[cfg(test)]
+    if fill_eligible {
+        if experimental_full_buffer_fill(inner, &device, &mut submission).is_err() {
+            return Err(submission);
+        }
+        inner.experimental_fill_count = inner.experimental_fill_count.saturating_add(1);
+    }
+    if submission.requires_zeroize && !fill_eligible
         && zeroize_device_memory(&device, submission.memory, submission.allocation_size).is_err()
     {
         return Err(submission);
@@ -1809,6 +1854,67 @@ fn release_gpu_submission(
     Ok(())
 }
 
+// Synthetic test-only candidate. Compute completion is already observed.
+// A separate fence owns the fill submission; no reset of the compute fence.
+// On a failed/uncertain submit or wait, retain the fill objects in the
+// quarantined allocation. No cache admission until fill completion.
+#[cfg(test)]
+fn experimental_full_buffer_fill(
+    inner: &VulkanBackendInner,
+    device: &Device,
+    submission: &mut VulkanStoredSubmission,
+) -> Result<(), vk::Result> {
+    if submission.scrub_pending.is_none() {
+        let info = vk::CommandBufferAllocateInfo::builder()
+            .command_pool(inner.command_pool).level(vk::CommandBufferLevel::PRIMARY).command_buffer_count(1);
+        let cmd = unsafe { device.allocate_command_buffers(&info)? }[0];
+        let record = (|| -> Result<(), vk::Result> {
+            unsafe {
+                device.begin_command_buffer(cmd, &vk::CommandBufferBeginInfo::builder()
+                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT))?;
+                let prior = [vk::MemoryBarrier::builder()
+                    .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE).build()];
+                device.cmd_pipeline_barrier(cmd, vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::PipelineStageFlags::TRANSFER, vk::DependencyFlags::empty(), &prior, &[], &[]);
+                device.cmd_fill_buffer(cmd, submission.buffer, 0, submission.allocation_size, 0);
+                let visible = [vk::MemoryBarrier::builder()
+                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::HOST_READ | vk::AccessFlags::HOST_WRITE).build()];
+                device.cmd_pipeline_barrier(cmd, vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::HOST, vk::DependencyFlags::empty(), &visible, &[], &[]);
+                device.end_command_buffer(cmd)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = record {
+            unsafe { device.free_command_buffers(inner.command_pool, &[cmd]); }
+            return Err(e);
+        }
+        let fence = match unsafe { device.create_fence(&vk::FenceCreateInfo::default(),None) } {
+            Ok(f) => f,
+            Err(e) => {
+                unsafe { device.free_command_buffers(inner.command_pool,&[cmd]); }
+                return Err(e);
+            }
+        };
+        // Ownership is recorded before submit. Even a failed submit is not
+        // silently treated as proof of scrub or immediately retried.
+        submission.scrub_pending = Some((cmd,fence));
+        let commands = [cmd];
+        let infos = [vk::SubmitInfo::builder().command_buffers(&commands).build()];
+        unsafe { device.queue_submit(inner.compute_queue,&infos,fence)?; }
+    }
+    let (cmd,fence) = submission.scrub_pending.expect("fill ownership");
+    unsafe {
+        device.wait_for_fences(&[fence],true,MAX_TIMEOUT_MS * 1_000_000)?;
+        device.destroy_fence(fence,None);
+        device.free_command_buffers(inner.command_pool,&[cmd]);
+    }
+    submission.scrub_pending = None;
+    Ok(())
+}
+
 fn zeroize_device_memory(
     device: &Device,
     memory: vk::DeviceMemory,
@@ -1838,6 +1944,14 @@ impl Drop for VulkanBackendInner {
             let submissions = std::mem::take(&mut self.submissions);
             let quarantined = std::mem::take(&mut self.quarantined);
             for submission in submissions.into_values().chain(quarantined.into_values()) {
+                #[cfg(test)]
+                if let Some((cmd,fence)) = submission.scrub_pending {
+                    // Existing teardown has already attempted device_wait_idle.
+                    unsafe {
+                        device.destroy_fence(fence,None);
+                        device.free_command_buffers(self.command_pool,&[cmd]);
+                    }
+                }
                 if submission.requires_zeroize {
                     let _ = zeroize_device_memory(
                         &device,
@@ -2703,6 +2817,76 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    #[ignore = "physical synthetic full allocation scrub A/B; isolated process per mode"]
+    async fn full_allocation_scrub_physical_sweep() {
+        let cached = std::env::var("COSM_SCRUB_CACHED").as_deref()==Ok("1");
+        let fill = std::env::var("COSM_SCRUB_GPU_FILL").as_deref()==Ok("1");
+        println!("FT04_SCRUB_CSV,cached,fill,payload,allocation,iteration,submit_ns,wait_ns,verify_ns,cleanup_ns,fill_used,full_zero_check_ns");
+        for bytes in [260usize,1280,4096,81920,262144,1048576,3686400,4194304] {
+            let backend = VulkanBackend::with_idle_pool_capacity(VulkanBackendConfig {
+                enable_vulkan:true, submit_timeout:Duration::from_millis(MAX_TIMEOUT_MS), ..test_config()
+            },4);
+            {
+                let mut inner=backend.inner.lock();
+                inner.experimental_cached_memory=cached;
+                inner.experimental_gpu_scrub=fill;
+            }
+            assert!(backend.initialize().compute_available);
+            for iteration in 0..17 {
+                let input=vec![0x9e3779b8u32;bytes/4];
+                let expected=vec![0x9e3779b9u32;bytes/4];
+                let mut req=submission(VulkanWorkloadClass::AuditScan,bytes,Some(input));
+                req.requires_zeroize=true;
+                req.timeout=Duration::from_millis(MAX_TIMEOUT_MS);
+                let t=Instant::now();
+                let handle=backend.submit_batch(req);
+                let submit_ns=t.elapsed().as_nanos();
+                assert_eq!(handle.path,VulkanExecutionPath::Vulkan,"memory mode unavailable or submission failed");
+                let wait=Instant::now();
+                let allocation={
+                    let inner=backend.inner.lock();
+                    let stored=inner.submissions.get(&handle_key(handle)).unwrap();
+                    let timeout=stored.deadline.saturating_duration_since(Instant::now()).as_nanos().min(u64::MAX as u128) as u64;
+                    unsafe { inner.device.as_ref().unwrap().wait_for_fences(&[stored.fence],true,timeout) }.unwrap();
+                    stored.allocation_size
+                };
+                let wait_ns=wait.elapsed().as_nanos();
+                assert_eq!(backend.poll_completion(handle),VulkanPollStatus::Completed);
+                let verify=Instant::now();
+                assert_completed_gpu_output(&backend,handle,&expected).await;
+                let verify_ns=verify.elapsed().as_nanos();
+                let before=backend.inner.lock().experimental_fill_count;
+                let clean=Instant::now();
+                assert_eq!(backend.wait_for_completion(handle).await.path,VulkanExecutionPath::Vulkan);
+                let cleanup_ns=clean.elapsed().as_nanos();
+                assert_eq!(backend.metrics().quarantined_gpu_submissions,0);
+                assert_eq!(backend.metrics().current_gpu_allocation_bytes,0);
+                let zero=Instant::now();
+                let used={
+                    let inner=backend.inner.lock();
+                    let device=inner.device.as_ref().unwrap();
+                    assert_eq!(inner.idle_buffers.len(),1);
+                    let pair=inner.idle_buffers.front().unwrap();
+                    assert_eq!(pair.allocation_size,allocation);
+                    let ptr=unsafe {device.map_memory(pair.memory,0,allocation,vk::MemoryMapFlags::empty())}.unwrap();
+                    let all_zero=unsafe {
+                        std::slice::from_raw_parts(ptr.cast::<u8>(),usize::try_from(allocation).unwrap())
+                            .iter().all(|&v|v==0)
+                    };
+                    unsafe {device.unmap_memory(pair.memory)};
+                    assert!(all_zero,"entire allocation must be zero before reuse");
+                    inner.experimental_fill_count-before
+                };
+                let zero_ns=zero.elapsed().as_nanos();
+                assert_eq!(used,u64::from(fill && allocation==bytes as u64));
+                println!("FT04_SCRUB_CSV,{cached},{fill},{bytes},{allocation},{iteration},{submit_ns},{wait_ns},{verify_ns},{cleanup_ns},{used},{zero_ns}");
+            }
+            assert_eq!(backend.buffer_reuse_metrics().allocated_pairs,1);
+            assert_eq!(backend.command_reuse_metrics().recorded_commands,1);
+        }
+    }
+
     fn test_config() -> VulkanBackendConfig {
         VulkanBackendConfig {
             enable_vulkan: false,
@@ -2730,6 +2914,8 @@ mod tests {
         VulkanStoredSubmission {
             #[cfg(test)]
             physical_stages: None,
+            #[cfg(test)]
+            scrub_pending: None,
             workload,
             fence: vk::Fence::null(),
             buffer: vk::Buffer::null(),
