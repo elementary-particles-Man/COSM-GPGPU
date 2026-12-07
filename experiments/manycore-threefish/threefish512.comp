@@ -1,0 +1,52 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+// Public Threefish-512 primitive, no CSE wire format or private sources.
+// Independent 64-byte blocks, 64-byte keys, 16-byte tweaks.
+// Test ABI: 4-word header [count, reserved=0, reserved=0, reserved=0],
+// each record 16 key words + 4 tweak words + 16 input/output words (LE).
+#ifndef WG_SIZE
+#define WG_SIZE 32
+#endif
+layout(local_size_x=WG_SIZE) in;
+layout(set=0,binding=0,std430) buffer Data { uint w[]; } data;
+uint64_t load64(uint off){return uint64_t(data.w[off])|(uint64_t(data.w[off+1u])<<32);}
+void store64(uint off,uint64_t v){data.w[off]=uint(v);data.w[off+1u]=uint(v>>32);}
+uint64_t rol(uint64_t a,uint n){return (a<<n)|(a>>(64u-n));}
+void mix(inout uint64_t a,inout uint64_t b,uint n){a+=b;b=rol(b,n)^a;}
+void inject(inout uint64_t x[8],uint64_t k[9],uint64_t t[3],uint s){
+ for(uint i=0u;i<8u;i++)x[i]+=k[(s+i)%9u];
+ x[5]+=t[s%3u];x[6]+=t[(s+1u)%3u];x[7]+=uint64_t(s);
+}
+void main(){
+ uint len=uint(data.w.length());
+ if(len<4u)return;
+ uint n=data.w[0],id=gl_GlobalInvocationID.x;
+ if(data.w[1]!=0u||data.w[2]!=0u||data.w[3]!=0u||n>(len-4u)/36u||id>=n)return;
+ uint base=4u+id*36u;
+ uint64_t k[9],t[3],x[8],p[8];
+ k[8]=uint64_t(0x1bd11bdaa9fc1a22ul);
+ for(uint i=0u;i<8u;i++){k[i]=load64(base+2u*i);k[8]^=k[i];x[i]=load64(base+20u+2u*i);}
+ t[0]=load64(base+16u);t[1]=load64(base+18u);t[2]=t[0]^t[1];
+ inject(x,k,t,0u);
+ for(uint group=0u;group<9u;group++){
+    mix(x[0],x[1],46u); mix(x[2],x[3],36u); mix(x[4],x[5],19u); mix(x[6],x[7],37u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    mix(x[0],x[1],33u); mix(x[2],x[3],27u); mix(x[4],x[5],14u); mix(x[6],x[7],42u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    mix(x[0],x[1],17u); mix(x[2],x[3],49u); mix(x[4],x[5],36u); mix(x[6],x[7],39u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    mix(x[0],x[1],44u); mix(x[2],x[3],9u); mix(x[4],x[5],54u); mix(x[6],x[7],56u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    inject(x,k,t,group*2u+1u);
+    mix(x[0],x[1],39u); mix(x[2],x[3],30u); mix(x[4],x[5],34u); mix(x[6],x[7],24u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    mix(x[0],x[1],13u); mix(x[2],x[3],50u); mix(x[4],x[5],10u); mix(x[6],x[7],17u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    mix(x[0],x[1],25u); mix(x[2],x[3],29u); mix(x[4],x[5],39u); mix(x[6],x[7],43u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    mix(x[0],x[1],8u); mix(x[2],x[3],35u); mix(x[4],x[5],56u); mix(x[6],x[7],22u);
+    p=uint64_t[8](x[2],x[1],x[4],x[7],x[6],x[5],x[0],x[3]); x=p;
+    inject(x,k,t,group*2u+2u);
+ }
+ for(uint i=0u;i<8u;i++)store64(base+20u+2u*i,x[i]);
+}

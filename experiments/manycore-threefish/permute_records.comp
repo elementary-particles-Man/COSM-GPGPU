@@ -1,0 +1,26 @@
+#version 450
+// Generic out-of-place 16-byte record permutation. No secret routing
+// derivation, no CSE-specific layout. Caller validates a bijection.
+// Header [units, blocks_per_unit, reserved=0, reserved=0].
+// Per unit: blocks u32 destination indices, blocks*4 input words,
+// blocks*4 output words. Destination indices validated before dispatch;
+// shader bounds-checks but cannot independently prove uniqueness.
+#ifndef WG_SIZE
+#define WG_SIZE 32
+#endif
+layout(local_size_x=WG_SIZE) in;
+layout(set=0,binding=0,std430) buffer Data { uint w[]; } data;
+void main(){
+ uint len=uint(data.w.length());
+ if(len<4u)return;
+ uint n=data.w[0],b=data.w[1];
+ if(b==0u||b>256u||data.w[2]!=0u||data.w[3]!=0u)return;
+ uint stride=b*9u;
+ if(n>(len-4u)/stride)return;
+ uint id=gl_GlobalInvocationID.x,u=id/b,i=id%b;
+ if(u>=n)return;
+ uint base=4u+u*stride,dst=data.w[base+i];
+ if(dst>=b)return;
+ uint src=base+b+i*4u,outp=base+b*5u+dst*4u;
+ for(uint j=0u;j<4u;j++)data.w[outp+j]=data.w[src+j];
+}

@@ -1,0 +1,45 @@
+{
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "019",
+  "authority": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+  "local_checkpoint": "ef0a864",
+  "preserve": "all 37 verified IDs and actual local implementations, timestamps, HOST_CACHED and lifecycle fixes",
+  "tasks": [
+    {
+      "id": "019-01",
+      "actions": [
+        "Read current Mail Threefish512 primitive and wide_block_feistel, use local authorized oracle. New generic public Threefish-512 block shader and Python model are separate candidates. Run model zero KAT; compile glslc -O WG32/64, spirv-val and actual device parity with independent nonzero key/tweak/block vectors from Mail Threefish primitive. Query/enable shaderInt64 explicitly only on fresh experimental device; no production feature change. Compare native int64 against split-u32 add/carry/rotate and 8-lane cooperative block variant.",
+        "ID39 actual 16-round Wide-Block Feistel: retain serial chaining over input half blocks; parallelize independent output block mask encryptions using exact per-block distinct tweaks and output index binding. Preserve forward/reverse and exact full unit parity. No generic block success counted as ID39. Continue other Threefish IDs after actual descriptor inspection."
+      ]
+    },
+    {
+      "id": "019-02",
+      "actions": [
+        "ID135 current structural nonlinear hybrid: exact four rounds SEED-128 block operation and structural permutation; reverse structural inverse then block decrypt in reverse round order. Use actual Mail SEED implementation and verified public standard; GPU parallelize independent 16-byte blocks; compare prepared key schedule, constant-time candidate and exact oracle.",
+        "New generic record permutation shader is an independent out-of-place candidate. Obtain exact forward/inverse map via current Mail structural executor on synthetic index-labeled 16-byte records; assert bijection and full output, both 80/256 records, 1280 padding must not affect actual records. Compare actual network vs equivalent composed map; do not assume target orientation or invent routing generation. Maintain GPU resident scratch, exact synchronization, authorization and full scrub. Real secret routing material not transferred until protection verified."
+      ]
+    },
+    {
+      "id": "019-03",
+      "actions": [
+        "Find/reproduce actual genuine plan [30,220,179,164,39,123,135,169] using unmodified Mail derive and the local saved synthetic context, not forced IDs. Preserve mandatory selection, exact contexts and reverse sequence; dispatch eight actual kernels resident with final result readback; verify current Mail whole-engine encryption/decryption at both sizes (each may have different derived plan, report actual). If original synthetic context unavailable, search deterministic contexts, never alter derive. Distinguish host ECC/material preparation from GPU layer execution. Actual per-layer and final parity; no intermediate host copies; record raw GPU/host stages and all memory ownership."
+      ]
+    },
+    {
+      "id": "019-04",
+      "actions": [
+        "Independent remaining SHA512, BLAKE2b, Ascon and AES XTS/CBC/XEX, all remaining catalog families; no stop when one kernel unavailable. Finish pending submit-error/pre-submit wipe containment and supervised reset/recovery from 018. No production secret routing until verified. Preserve all full ASM/native/BAREMETAL work."
+      ]
+    }
+  ],
+  "report": "actual new code, physical parity, genuine plan evidence, exact ID list, raw timings, fault results, blockers; no repeat-only report",
+  "restrictions": [
+    "NO_MAIL_SOURCE_CHANGE",
+    "NO_PRIVATE_SOURCE_PUBLICATION",
+    "NO_PROTECTION_DOWNGRADE",
+    "NO_MAIN_MERGE",
+    "NO_DESTRUCTIVE_GIT",
+    "NO_RELAY",
+    "NO_NEW_PAID_SPEND"
+  ]
+}
