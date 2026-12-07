@@ -2602,7 +2602,19 @@ mod tests {
             let h: Vec<usize> = header.split_whitespace().map(|v| v.parse().unwrap()).collect();
             assert_eq!(h.len(),4);
             let (rate, in_len, out_len, count) = (h[0],h[1],h[2],h[3]);
-            assert!(rate == 136 || rate == 168);
+            // Public HKDF experiment reuses the exact-buffer fixture harness.
+            // The fourth header word denotes IKM length instead of SHAKE rate.
+            let hkdf_wg = std::env::var("COSM_HKDF_WG_SIZE").ok()
+                .map(|v| v.parse::<usize>().expect("HKDF workgroup size"));
+            let dispatch_groups = if let Some(wg) = hkdf_wg {
+                assert!(matches!(wg,32|64|128|256));
+                assert!(matches!(rate,32|64) && in_len >= rate && in_len-rate <= 64);
+                assert_ne!(std::env::var("COSM_SHAKE_SUBGROUP").as_deref(),Ok("1"));
+                count.div_ceil(wg)
+            } else {
+                assert!(rate == 136 || rate == 168);
+                count
+            };
             assert!(in_len <= 4096 && out_len > 0 && out_len <= 4096 && count > 0);
             let stride = in_len.div_ceil(4) + out_len.div_ceil(4);
             let words = count.checked_mul(stride).unwrap().checked_add(4).unwrap();
@@ -2632,7 +2644,11 @@ mod tests {
                 let device = inner.device.as_ref().unwrap().clone();
                 let instance = inner.instance.as_ref().unwrap();
                 let limits = unsafe { instance.get_physical_device_properties(inner.physical_device) }.limits;
-                assert!(count <= limits.max_compute_work_group_count[0] as usize);
+                assert!(dispatch_groups <= limits.max_compute_work_group_count[0] as usize);
+                if let Some(wg) = hkdf_wg {
+                    assert!(wg <= limits.max_compute_work_group_invocations as usize
+                        && wg <= limits.max_compute_work_group_size[0] as usize);
+                }
                 let module = unsafe { device.create_shader_module(
                     &vk::ShaderModuleCreateInfo::builder().code(&code),None
                 ) }.unwrap();
@@ -2652,7 +2668,7 @@ mod tests {
                 assert_eq!(pipelines.len(),1);
                 unsafe { device.destroy_pipeline(inner.compute_pipeline,None) };
                 inner.compute_pipeline = pipelines[0];
-                inner.experimental_dispatch_groups = Some(count as u32);
+                inner.experimental_dispatch_groups = Some(dispatch_groups as u32);
                 ns
             };
             for iteration in 0..9 {
@@ -2679,7 +2695,8 @@ mod tests {
                 let cleanup_ns = cleanup.elapsed().as_nanos();
                 assert_eq!(backend.metrics().quarantined_gpu_submissions,0);
                 assert_eq!(backend.metrics().current_gpu_allocation_bytes,0);
-                println!("SHAKE_PHYSICAL,{rate},{in_len},{out_len},{count},{iteration},{compile_ns},{submit_ns},{wait_ns},{observed_ns},{cleanup_ns}");
+                let tag = if hkdf_wg.is_some() {"HKDF_PHYSICAL"} else {"SHAKE_PHYSICAL"};
+                println!("{tag},{rate},{in_len},{out_len},{count},{iteration},{compile_ns},{submit_ns},{wait_ns},{observed_ns},{cleanup_ns}");
             }
             assert_eq!(backend.buffer_reuse_metrics().allocated_pairs,1);
             assert_eq!(backend.command_reuse_metrics().recorded_commands,1);

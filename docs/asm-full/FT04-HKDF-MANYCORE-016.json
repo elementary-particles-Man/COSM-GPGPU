@@ -1,0 +1,43 @@
+{
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "016",
+  "authority": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+  "preserve_local": "11c0408 and all 015 physical evidence and telemetry",
+  "tasks": [
+    {
+      "id": "016-01",
+      "scope": "HKDF prefix cache",
+      "actions": [
+        "Integrate only new diff, compile and validate public HKDF variants WG32/64/128/256, quick then full exact physical fixture parity; compare native resources and timestamps; preserve local 015 timestamp path.",
+        "Adapt reusable HMAC inner/outer compression states and 16-word rolling schedule to actual local SHA3/HKDF kernel. Same exact current Mail digest/expand/round inputs. Compare existing vs candidate for IDs 22,81,115,164,185,204 in both directions and unit sizes; per-layer raw times and native resources.",
+        "Evaluate independent-message lane mapping vs one-wave cooperative mapping, minimize idle lanes without changing serial HKDF dependency. No generic primitive result counted as CSE parity."
+      ]
+    },
+    {
+      "id": "016-02",
+      "scope": "Host overhead",
+      "actions": [
+        "Measure 015 submit-to-cleanup gap: input packing/clone, map/copy, queue wait, GPU timestamp, readback, CPU oracle validation, wipe, resource cleanup, fixture/preparation and timing boundaries. Compare equal-work baseline and candidate, distinguish benchmark-only readback/oracle from production-required work. Keep full validation and wipe, no security reduction.",
+        "Compare measured natural batches (including 256/512/900), no artificial batch waiting. Capture negative 251/1280/900 total-time regression. No universal optimum from one workload."
+      ]
+    },
+    {
+      "id": "016-03",
+      "scope": "Independent mandatory and remaining kernels",
+      "actions": [
+        "Advance AES and ECC-class exact Mail implementations first for required eight-layer plans; independently continue ChaCha, BLAKE2/3 and all catalog coverage. Use actual current Mail functions and authorized local historical assets; no source publication. Select first independent kernel and actually implement/measure; no repeat-only report.",
+        "Progress full resident eight-layer orchestration as relevant kernels become ready; all eight layers exact forward/reverse, no fabricated all-GPU result or CPU-only restriction. Preserve FT-05/06/07/08/09 and full ASM scope."
+      ]
+    }
+  ],
+  "acceptance": "actual local implementation and real GPU exact outputs, raw performance, native disassembly/resource stats, security/ownership preserved; no fabricated PASS; independent work continues",
+  "restrictions": [
+    "NO_MAIL_SOURCE_CHANGE",
+    "NO_PRIVATE_SOURCE_PUBLICATION",
+    "NO_PROTECTION_DOWNGRADE",
+    "NO_MAIN_MERGE",
+    "NO_DESTRUCTIVE_GIT",
+    "NO_RELAY",
+    "NO_NEW_PAID_SPEND"
+  ]
+}
