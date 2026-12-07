@@ -298,6 +298,8 @@ struct VulkanBackendInner {
     #[cfg(test)]
     experimental_fill_count: u64,
     #[cfg(test)]
+    inject_scrub_failure: bool,
+    #[cfg(test)]
     physical_stage_samples: VecDeque<PhysicalStageSample>,
 }
 
@@ -620,6 +622,8 @@ impl VulkanBackend {
                 experimental_gpu_scrub: false,
                 #[cfg(test)]
                 experimental_fill_count: 0,
+                #[cfg(test)]
+                inject_scrub_failure: false,
                 #[cfg(test)]
                 physical_stage_samples: VecDeque::new(),
             }),
@@ -1435,8 +1439,16 @@ impl VulkanBackend {
                     match release_gpu_submission(&mut inner, submission) {
                         Ok(()) => {}
                         Err(submission) => {
+                            // Compute completion alone is not successful release.
+                            // Keep allocation charged and never advertise Vulkan
+                            // success while required cleanup is unconfirmed.
                             inner.quarantined.insert(key, submission);
                             mark_faulted(&mut inner);
+                            inner.metrics.cpu_fallback_submissions =
+                                inner.metrics.cpu_fallback_submissions.saturating_add(1);
+                            log::error!("vulkan-backend: required release failed; resources quarantined");
+                            return fallback_result(handle,
+                                Some(VulkanFallbackReason::DriverUnavailable), Instant::now());
                         }
                     }
                     inner.metrics.completed_vulkan_submissions =
@@ -1705,9 +1717,23 @@ fn reap_quarantined(inner: &mut VulkanBackendInner) {
     };
     let keys: Vec<SubmissionKey> = inner.quarantined.keys().copied().collect();
     for key in keys {
-        let Some(fence) = inner.quarantined.get(&key).map(|submission| submission.fence) else {
+        let Some(submission) = inner.quarantined.get(&key) else {
             continue;
         };
+        let fence = submission.fence;
+        // A compute fence does not prove a subsequent scrub submission is done.
+        // Reaping must be non-blocking while that separate fence is pending.
+        #[cfg(test)]
+        if let Some((_, scrub_fence)) = submission.scrub_pending {
+            match unsafe { device.get_fence_status(scrub_fence) } {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => {
+                    mark_faulted(inner);
+                    continue;
+                }
+            }
+        }
         match unsafe { device.get_fence_status(fence) } {
             Ok(true) => {
                 let Some(submission) = inner.quarantined.remove(&key) else {
@@ -1733,6 +1759,10 @@ fn release_gpu_submission(
     let Some(device) = inner.device.clone() else {
         return Err(submission);
     };
+    #[cfg(test)]
+    if inner.inject_scrub_failure && submission.requires_zeroize {
+        return Err(submission);
+    }
     #[cfg(test)]
     let mut physical_stages = submission.physical_stages;
     #[cfg(test)]
@@ -1934,11 +1964,38 @@ fn zeroize_device_memory(
     Ok(())
 }
 
+// VK_ERROR_DEVICE_LOST permits object destruction for lifetime purposes,
+// but is never evidence of successful execution or memory sanitization.
+// Other wait failures do not establish that commands are no longer in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TeardownDisposition { Idle, Lost, Unverified }
+
+fn teardown_disposition(result: Result<(), vk::Result>) -> TeardownDisposition {
+    match result {
+        Ok(()) => TeardownDisposition::Idle,
+        Err(vk::Result::ERROR_DEVICE_LOST) => TeardownDisposition::Lost,
+        Err(_) => TeardownDisposition::Unverified,
+    }
+}
+
 impl Drop for VulkanBackendInner {
     fn drop(&mut self) {
         if let Some(device) = self.device.clone() {
-            unsafe {
-                let _ = device.device_wait_idle();
+            let disposition = teardown_disposition(unsafe { device.device_wait_idle() });
+            if disposition == TeardownDisposition::Unverified {
+                // Fail closed: do not map, free, destroy or unload a context
+                // whose queues may still own memory. This exceptional path
+                // intentionally retains the driver objects until process exit;
+                // a supervised reset/recovery policy must be established
+                // before accepting real secret workloads.
+                log::error!("vulkan-backend: teardown idle unverified; retaining context, scrub not confirmed");
+                std::mem::forget(self._entry.take());
+                std::mem::forget(self.instance.take());
+                std::mem::forget(self.device.take());
+                return;
+            }
+            if disposition == TeardownDisposition::Lost {
+                log::error!("vulkan-backend: device lost; object destruction allowed, scrub not confirmed");
             }
 
             let submissions = std::mem::take(&mut self.submissions);
@@ -1952,12 +2009,13 @@ impl Drop for VulkanBackendInner {
                         device.free_command_buffers(self.command_pool,&[cmd]);
                     }
                 }
-                if submission.requires_zeroize {
-                    let _ = zeroize_device_memory(
-                        &device,
-                        submission.memory,
-                        submission.allocation_size,
-                    );
+                if submission.requires_zeroize && disposition == TeardownDisposition::Idle {
+                    if let Err(error) = zeroize_device_memory(
+                        &device, submission.memory, submission.allocation_size,
+                    ) {
+                        // No scrub-success claim on this exceptional path.
+                        log::error!("vulkan-backend: teardown scrub unconfirmed: {:?}", error);
+                    }
                 }
                 unsafe {
                     if submission.fence != vk::Fence::null() {
@@ -2885,6 +2943,88 @@ mod tests {
             assert_eq!(backend.buffer_reuse_metrics().allocated_pairs,1);
             assert_eq!(backend.command_reuse_metrics().recorded_commands,1);
         }
+    }
+
+    #[test]
+    fn teardown_disposition_distinguishes_idle_lost_and_unverified() {
+        assert_eq!(teardown_disposition(Ok(())),TeardownDisposition::Idle);
+        assert_eq!(teardown_disposition(Err(vk::Result::ERROR_DEVICE_LOST)),TeardownDisposition::Lost);
+        for error in [vk::Result::ERROR_OUT_OF_HOST_MEMORY, vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                      vk::Result::ERROR_UNKNOWN, vk::Result::TIMEOUT] {
+            assert_eq!(teardown_disposition(Err(error)),TeardownDisposition::Unverified);
+        }
+    }
+
+    #[tokio::test]
+    async fn completion_unconfirmed_release_never_reports_vulkan_success() {
+        let backend=VulkanBackend::new(test_config());
+        let handle={
+            let mut inner=backend.inner.lock();
+            let handle=allocate_handle(&mut inner,VulkanWorkloadClass::AuditScan,VulkanExecutionPath::Vulkan,None);
+            let mut submission=fake_stored_submission(handle.workload);
+            submission.completed_at=Some(Instant::now());
+            submission.requires_zeroize=true;
+            submission.allocation_size=4096;
+            inner.metrics.current_gpu_allocation_bytes=4096;
+            inner.submissions.insert(handle_key(handle),submission);
+            handle
+        };
+        let result=backend.wait_for_completion(handle).await;
+        assert_eq!(result.path,VulkanExecutionPath::CpuFallback);
+        assert_eq!(result.fallback_reason,Some(VulkanFallbackReason::DriverUnavailable));
+        let inner=backend.inner.lock();
+        assert!(inner.quarantined.contains_key(&handle_key(handle)));
+        assert!(inner.idle_buffers.is_empty());
+        assert_eq!(inner.metrics.current_gpu_allocation_bytes,4096);
+        assert_eq!(inner.metrics.zeroized_device_bytes,0);
+        assert_eq!(inner.metrics.completed_vulkan_submissions,0);
+        assert_eq!(inner.metrics.cpu_fallback_submissions,1);
+        assert_eq!(inner.state,VulkanBackendState::Faulted);
+    }
+
+    #[tokio::test]
+    #[ignore = "physical GPU, injected required scrub failure with public synthetic data"]
+    async fn physical_scrub_failure_quarantine_recovery() {
+        let backend=VulkanBackend::with_idle_pool_capacity(VulkanBackendConfig {
+            enable_vulkan:true,submit_timeout:Duration::from_millis(MAX_TIMEOUT_MS),..test_config()
+        },4);
+        assert!(backend.initialize().compute_available);
+        let mut req=submission(VulkanWorkloadClass::AuditScan,4096,Some(vec![0x11223344;1024]));
+        req.requires_zeroize=true;
+        req.timeout=Duration::from_millis(MAX_TIMEOUT_MS);
+        let handle=backend.submit_batch(req);
+        assert_eq!(handle.path,VulkanExecutionPath::Vulkan);
+        assert_completed_gpu_output(&backend,handle,&vec![0x11223345;1024]).await;
+        let allocation={
+            let mut inner=backend.inner.lock();
+            inner.inject_scrub_failure=true;
+            inner.submissions.get(&handle_key(handle)).unwrap().allocation_size
+        };
+        let result=backend.wait_for_completion(handle).await;
+        assert_eq!(result.path,VulkanExecutionPath::CpuFallback);
+        assert_eq!(result.fallback_reason,Some(VulkanFallbackReason::DriverUnavailable));
+        {
+            let mut inner=backend.inner.lock();
+            assert_eq!(inner.state,VulkanBackendState::Faulted);
+            assert_eq!(inner.metrics.completed_vulkan_submissions,0);
+            assert_eq!(inner.metrics.zeroized_device_bytes,0);
+            assert_eq!(inner.metrics.current_gpu_allocation_bytes,allocation);
+            assert!(inner.idle_buffers.is_empty());
+            assert!(inner.quarantined.contains_key(&handle_key(handle)));
+            reap_quarantined(&mut inner);
+            assert!(inner.quarantined.contains_key(&handle_key(handle)));
+            assert_eq!(inner.metrics.current_gpu_allocation_bytes,allocation);
+            inner.inject_scrub_failure=false;
+            reap_quarantined(&mut inner);
+            assert!(inner.quarantined.is_empty());
+            assert!(inner.idle_buffers.is_empty());
+            assert_eq!(inner.metrics.current_gpu_allocation_bytes,0);
+            assert_eq!(inner.metrics.zeroized_device_bytes,allocation);
+            assert_eq!(inner.metrics.completed_vulkan_submissions,0);
+            assert_eq!(inner.state,VulkanBackendState::Faulted);
+        }
+        let later=backend.submit_batch(submission(VulkanWorkloadClass::AuditScan,4,Some(vec![7])));
+        assert_eq!(later.path,VulkanExecutionPath::CpuFallback);
     }
 
     fn test_config() -> VulkanBackendConfig {

@@ -1,0 +1,48 @@
+{
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "018",
+  "authority": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+  "local_checkpoint": "14cbd35",
+  "status": "ADMIN_CANDIDATE_NOT_COMPILED",
+  "preserve": [
+    "all 014-017 parity, local kernels, timings, 28 IDs, HOST_CACHED A/B, synthetic resident chain"
+  ],
+  "tasks": [
+    {
+      "id": "018-01",
+      "scope": "Cleanup failure and lifecycle",
+      "actions": [
+        "Integrate only candidate delta into actual local canonical crate; preserve timestamp and cached memory wiring. Run workspace and physical regressions, new fault injection test and teardown classification test. Existing CpuFallback result enum is used as failure notification, not a claim CPU crypt ran; ensure consumers do not automatically replay a CSE operation with unknown outcome. Audit all release/retire/pending RAII/drop paths; pending submit error and failed pre-submit wipe remain separate unresolved paths.",
+        "Fault inject fill fence pending/timeout/submit error/device loss, no real secrets. Reaper must not block on pending scrub or mark scrubbed until proof. Validate full bytes ownership/accounting, no reuse, stale handles and deterministic terminal result. Existing teardown unverified branch retains driver objects deliberately until process exit; this is exceptional containment candidate, not final resource recovery. Implement explicit supervised reset/recovery with bounded resource ownership before accepting real secrets; never treat device lost or process exit as wipe proof.",
+        "Vulkan spec https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html Lost Device: device lost equivalent to success only for determining in-use/pending lifetime, not sanitization. No device fault injection via unsafe MMIO."
+      ]
+    },
+    {
+      "id": "018-02",
+      "scope": "Memory and resident chain",
+      "actions": [
+        "Retain measured HOST_CACHED+CPU full scrub winner as experimental baseline on Navi33; verify submit and GPU compute performance per memory type, no universal selection. Compare cached direct vs device-local plus cached readback and reusable fill command/fence. No extra intermediate copies; account full allocation and all staging, preserve wipe. Test small and large sizes separately.",
+        "Synthetic chain parity preserved, no claim genuine plan. Expand catalog and keep exact CseChainPlan::derive unchanged. Audit actual ECC arithmetic (host material generation vs GPU layer); parallelize independent scalar multiplies against current Mail Rust oracle, no secret staging or downgrade. Genuine chain acceptance only actual unmodified derived plans and per-unit exact E/D."
+      ]
+    },
+    {
+      "id": "018-03",
+      "scope": "Catalog expansion/full tune",
+      "actions": [
+        "Implement actual current Mail SHA-256/512 and BLAKE2b/2s constructions first, reuse proven rolling HKDF where exact. Read descriptor and actual executor for every ID; no guessed mappings. Continue AES XTS/CBC/XEX, Salsa20/Ascon/Xoodoo/Speck/Camellia/Serpent/Twofish and all remaining IDs independently, actual tests both sizes/directions. Record every ID, source identity, physical result and native stats. Prioritize family coverage where it yields many IDs; no artificial cap at 28 or specific chain.",
+        "For BLAKE3 compare independent chunk/tree/round work and cached HKDF; no algorithm substitution. Continue FT-05/06/07/08/09 and full ASM/native work; no repeat-only report."
+      ]
+    }
+  ],
+  "report": "actual changes, commits, exact fault results, raw timing and catalog IDs, remaining blockers and next runnable tasks",
+  "restrictions": [
+    "NO_MAIL_SOURCE_CHANGE",
+    "NO_PRIVATE_SOURCE_PUBLICATION",
+    "NO_PROTECTION_DOWNGRADE",
+    "NO_PRODUCTION_ROUTE_WITHOUT_ACCEPTANCE",
+    "NO_MAIN_MERGE",
+    "NO_DESTRUCTIVE_GIT",
+    "NO_RELAY",
+    "NO_NEW_PAID_SPEND"
+  ]
+}
