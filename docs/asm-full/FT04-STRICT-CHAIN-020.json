@@ -1,0 +1,46 @@
+{
+  "work_id": "COSM-GPGPU-ASM-FULL-001",
+  "order_id": "020",
+  "authority": "e3835dfd887f4dbe15844778edc64cd9ab0f2b7d",
+  "local_checkpoint": "790f07e",
+  "preserve": "All 41 verified IDs, all Orders 014–019 evidence, full allocation scrub and fail-closed guards",
+  "tasks": [
+    {
+      "id": "020-01",
+      "actions": [
+        "Use strict unmodified CseCanonicalContextV1 encode/decode and validate_context; reject previous idx=880 as whole-engine evidence, preserve its layer parity. Confirm canonical round trip, exact bytes and mandatory selection for both 1280/4096. Reproduce idx=118907 only if actual saved strict fixture matches; otherwise deterministically search valid contexts. Never force IDs or modify Mail.",
+        "Implement ID202 Twofish CTR using actual Mail descriptor, key derivation, counter generation/byte order and oracle. Public generic candidate experiments/manycore-twofish/twofish_ctr_prepared.comp and verify_twofish.mjs are starting points, not CSE implementations. Run node model KAT, independent nonzero primitive tests, glslc WG32/64, spirv-val and actual physical parity of both full unit sizes, enc/dec, N=1/16/64 and varied synthetic keys/counters. Prepared tables are secret-dependent; public synthetic testing only until leakage/residue, lifetime and scrubbing are verified. Compare register/constant-time candidates and table cost, including host key setup. Do not silently accept bounds-error shader as valid output; validate exact descriptor lengths and overflow before submit."
+      ]
+    },
+    {
+      "id": "020-02",
+      "actions": [
+        "Build true GPU-resident multi-dispatch chain: distinct algorithm pipelines, one command buffer, compute shader writes -> compute shader reads/writes memory dependencies over actual shared buffer ranges between layers, reverse chain order; final readback only. Preserve exact per-layer context/material, ping-pong where required, scratch ownership, all allocation scrubs, failure retirement. Compare identical synthetic plan and workload against 019 monolith; separate cold pipeline creation, GPU timestamps and total latency, VGPR/SGPR/spills, host preparation and transfers. Per-layer readback only separate test runs; production measurement zero intermediate host transfers.",
+        "Verify strict valid CseReferenceEngine encrypt/decrypt for actual independently derived 8/8 plans at both 1280 and 4096; report actual derived plan and context validation independently for each size. Whole-engine parity and GPU ECC material generation are separate claims. No production routing."
+      ]
+    },
+    {
+      "id": "020-03",
+      "actions": [
+        "Continue independent SHA512 IDs43/92/255, BLAKE2b 168/175/176, AES XTS/CBC/XEX 24/120/142 and remaining catalog; add IDs only after exact Mail oracle physical parity. X25519 scalar multiplication GPU Montgomery ladder with independent RFC7748 and Mail synthetic differential vectors; keep host material path as baseline, measure end-to-end."
+      ]
+    },
+    {
+      "id": "020-04",
+      "actions": [
+        "Finish 018/019 pending pre-submit wipe failure and queue-submit error containment, quarantine ownership and supervised device lost recreation; inject failures on test devices, verify no resource reuse before safe completion/scrub, no false success, no secret routing until accepted. Continue independent full ASM/native/BAREMETAL work."
+      ]
+    }
+  ],
+  "report": "actual local commits, exact catalog ID list, strict Context decode/validate and whole-engine result separately per size, raw timing and ISA comparison, host-vs-GPU material, negative results and blockers",
+  "restrictions": [
+    "NO_MAIL_SOURCE_CHANGE",
+    "NO_PRIVATE_SOURCE_PUBLICATION",
+    "NO_PROTECTION_DOWNGRADE",
+    "NO_MAIN_MERGE",
+    "NO_DESTRUCTIVE_GIT",
+    "NO_RELAY",
+    "NO_NEW_PAID_SPEND",
+    "NO_LOCAL_PUSH_WITHOUT_AUTHORIZATION"
+  ]
+}

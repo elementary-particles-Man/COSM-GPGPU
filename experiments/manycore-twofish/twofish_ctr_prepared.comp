@@ -1,0 +1,38 @@
+#version 450
+// Generic Twofish CTR XOR candidate, public synthetic fixtures only.
+// One invocation per independent 16-byte block; host provides exact counter words.
+// Prepared material per key: 40 round/whitening words then four 256-word keyed MDS tables.
+// All words little-endian. No CSE context, counter generation, or production policy here.
+// Secret-indexed tables are NOT approved for production. Full allocation scrub required.
+#ifndef WG
+#define WG 32
+#endif
+layout(local_size_x=WG) in;
+layout(set=0,binding=0,std430) buffer Payload { uint data[]; };
+layout(set=0,binding=1,std430) readonly buffer Counters { uint ctr[]; };
+layout(set=0,binding=2,std430) readonly buffer Material { uint mat[]; };
+layout(push_constant) uniform Params { uint blocks; uint blocks_per_unit; } pc;
+uint rol(uint x,uint n){return (x<<n)|(x>>(32u-n));}
+uint ror(uint x,uint n){return rol(x,32u-n);}
+uint g(uint x,uint k){
+ return mat[k+40u+(x&255u)]^mat[k+296u+((x>>8u)&255u)]
+ ^mat[k+552u+((x>>16u)&255u)]^mat[k+808u+(x>>24u)];
+}
+void main(){
+ uint b=gl_GlobalInvocationID.x;
+ if(b>=pc.blocks||pc.blocks_per_unit==0u)return;
+ uint unit=b/pc.blocks_per_unit;
+ if(unit>=uint(mat.length())/1064u||b>=uint(data.length())/4u||b>=uint(ctr.length())/4u)return;
+ uint k=unit*1064u,p=b*4u;
+ uint a=ctr[p]^mat[k],x=ctr[p+1u]^mat[k+1u],c=ctr[p+2u]^mat[k+2u],d=ctr[p+3u]^mat[k+3u];
+ for(uint r=0u;r<16u;r+=2u){
+  uint t=g(a,k),u=g(rol(x,8u),k);
+  c=ror(c^(t+u+mat[k+8u+2u*r]),1u);
+  d=rol(d,1u)^(t+2u*u+mat[k+9u+2u*r]);
+  t=g(c,k);u=g(rol(d,8u),k);
+  a=ror(a^(t+u+mat[k+10u+2u*r]),1u);
+  x=rol(x,1u)^(t+2u*u+mat[k+11u+2u*r]);
+ }
+ data[p]^=c^mat[k+4u];data[p+1u]^=d^mat[k+5u];
+ data[p+2u]^=a^mat[k+6u];data[p+3u]^=x^mat[k+7u];
+}
