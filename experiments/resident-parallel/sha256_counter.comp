@@ -1,0 +1,89 @@
+#version 450
+// Generic synthetic-fixture GPU kernel; no private source, key or wire format.
+// Input and output buffers MUST be disjoint and exact sizes validated by host.
+#ifndef WG_SIZE
+#define WG_SIZE 32
+#endif
+layout(local_size_x=WG_SIZE) in;
+layout(set=0,binding=0,std430) readonly buffer Input {uint words[];} src;
+layout(set=0,binding=1,std430) writeonly buffer Output {uint words[];} dst;
+
+// Each input record: 8 SHA-256 state words + 32 pre-padded big-endian message words.
+// Specialize 1/2 compression blocks. One invocation per candidate counter.
+// Host must validate byte_offset+4 <= UNPADDED tail length, complete buffer bounds,
+// count product and dispatch limit. counter_base wraps modulo 2^32.
+#ifndef BLOCKS
+#define BLOCKS 2
+#endif
+layout(push_constant) uniform Params {uint templates;uint candidates;uint counter_base;uint byte_offset;} pc;
+const uint K[64]=uint[64](0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u);
+const uint IV[8]=uint[8](0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u);
+const uint ZERO_IPAD[8]=uint[8](0xf454deadu,0x9725214fu,0x90daf2a0u,0xdf1228eau,0x64e5750fu,0xa3924181u,0x824a932bu,0xf8e04e32u);
+const uint ZERO_OPAD[8]=uint[8](0xd385480fu,0x7abb6477u,0x37c9c538u,0x5dd82467u,0x8e043a72u,0x753434b0u,0xdeb82818u,0x361d45a6u);
+uint ror(uint x,uint n){return (x>>n)|(x<<(32u-n));}
+uint small0(uint x){return ror(x,7u)^ror(x,18u)^(x>>3u);}
+uint small1(uint x){return ror(x,17u)^ror(x,19u)^(x>>10u);}
+uint big0(uint x){return ror(x,2u)^ror(x,13u)^ror(x,22u);}
+uint big1(uint x){return ror(x,6u)^ror(x,11u)^ror(x,25u);}
+uint swap32(uint x){return ((x&0xffu)<<24u)|((x&0xff00u)<<8u)|((x>>8u)&0xff00u)|(x>>24u);}
+#define STEP(W,KR) { uint t1=z+big1(e)+((e&f)^((~e)&g0))+(KR)+(W); uint t2=big0(a)+((a&b)^(a&c)^(b&c)); z=g0;g0=f;f=e;e=d+t1;d=c;c=b;b=a;a=t1+t2; }
+void compress(inout uint h[8],uint w[16]){
+ uint a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g0=h[6],z=h[7];
+ // 16 scalar-indexed schedule words instead of a 64-word schedule.
+ for(uint g=0u;g<4u;g++){
+  if(g!=0u) w[0]+=small0(w[1])+w[9]+small1(w[14]);
+  STEP(w[0],K[g*16u+0u]);
+  if(g!=0u) w[1]+=small0(w[2])+w[10]+small1(w[15]);
+  STEP(w[1],K[g*16u+1u]);
+  if(g!=0u) w[2]+=small0(w[3])+w[11]+small1(w[0]);
+  STEP(w[2],K[g*16u+2u]);
+  if(g!=0u) w[3]+=small0(w[4])+w[12]+small1(w[1]);
+  STEP(w[3],K[g*16u+3u]);
+  if(g!=0u) w[4]+=small0(w[5])+w[13]+small1(w[2]);
+  STEP(w[4],K[g*16u+4u]);
+  if(g!=0u) w[5]+=small0(w[6])+w[14]+small1(w[3]);
+  STEP(w[5],K[g*16u+5u]);
+  if(g!=0u) w[6]+=small0(w[7])+w[15]+small1(w[4]);
+  STEP(w[6],K[g*16u+6u]);
+  if(g!=0u) w[7]+=small0(w[8])+w[0]+small1(w[5]);
+  STEP(w[7],K[g*16u+7u]);
+  if(g!=0u) w[8]+=small0(w[9])+w[1]+small1(w[6]);
+  STEP(w[8],K[g*16u+8u]);
+  if(g!=0u) w[9]+=small0(w[10])+w[2]+small1(w[7]);
+  STEP(w[9],K[g*16u+9u]);
+  if(g!=0u) w[10]+=small0(w[11])+w[3]+small1(w[8]);
+  STEP(w[10],K[g*16u+10u]);
+  if(g!=0u) w[11]+=small0(w[12])+w[4]+small1(w[9]);
+  STEP(w[11],K[g*16u+11u]);
+  if(g!=0u) w[12]+=small0(w[13])+w[5]+small1(w[10]);
+  STEP(w[12],K[g*16u+12u]);
+  if(g!=0u) w[13]+=small0(w[14])+w[6]+small1(w[11]);
+  STEP(w[13],K[g*16u+13u]);
+  if(g!=0u) w[14]+=small0(w[15])+w[7]+small1(w[12]);
+  STEP(w[14],K[g*16u+14u]);
+  if(g!=0u) w[15]+=small0(w[0])+w[8]+small1(w[13]);
+  STEP(w[15],K[g*16u+15u]);
+ }
+ h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g0;h[7]+=z;
+}
+#undef STEP
+
+void main(){
+ uint id=gl_GlobalInvocationID.x;
+ if(pc.candidates==0u||pc.templates>uint(src.words.length())/40u||
+ pc.templates>uint(dst.words.length())/8u/pc.candidates||
+ pc.byte_offset>uint(BLOCKS)*64u-4u)return;
+ if(id/pc.candidates>=pc.templates)return;
+ uint base=(id/pc.candidates)*40u, c=pc.counter_base+(id%pc.candidates);
+ uint h[8];for(uint i=0u;i<8u;i++)h[i]=src.words[base+i];
+ for(uint b=0u;b<uint(BLOCKS);b++){
+  uint w[16];for(uint i=0u;i<16u;i++)w[i]=src.words[base+8u+b*16u+i];
+  for(uint j=0u;j<4u;j++){
+   uint p=pc.byte_offset+j;
+   if(p/64u==b){uint k=(p%64u)/4u,s=24u-8u*(p%4u);
+    w[k]=(w[k]&~(255u<<s))|(((c>>(8u*j))&255u)<<s);}
+  }
+  compress(h,w);
+ }
+ for(uint i=0u;i<8u;i++)dst.words[id*8u+i]=h[i];
+}

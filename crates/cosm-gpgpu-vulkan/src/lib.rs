@@ -3497,3 +3497,6 @@ mod tests {
         assert_eq!(metrics.quarantined_gpu_submissions, 0);
     }
 }
+
+// Public-fixture resident multi-dispatch recording candidate.
+pub mod resident_chain;

@@ -160,3 +160,6 @@ mod tests {
         );
     }
 }
+
+// Public-fixture resident scheduling candidate.
+pub mod resident_chain;
