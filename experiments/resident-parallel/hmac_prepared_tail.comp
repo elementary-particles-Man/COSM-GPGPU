@@ -8,7 +8,7 @@ layout(local_size_x=WG_SIZE) in;
 layout(set=0,binding=0,std430) readonly buffer Input {uint words[];} src;
 layout(set=0,binding=1,std430) writeonly buffer Output {uint words[];} dst;
 
-// Per invocation: inner midstate[8], outer ipad-independent midstate[8],
+// Per invocation: inner midstate[8], outer opad midstate[8],
 // complete already-padded final inner block[16] (big-endian numeric words).
 // Supports first HKDF expand block when all preceding blocks are precomputed.
 // Caller owns byte/length binding, padding, prefix generation, and truncation.

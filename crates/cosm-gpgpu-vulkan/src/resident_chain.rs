@@ -81,3 +81,25 @@ pub unsafe fn record(device: &Device, cmd: vk::CommandBuffer, plan: &ResidentPla
     }
     Ok(total)
 }
+
+/// Record a prepared SHA kernel using the existing runtime's live resources.
+/// # Safety
+/// Pipeline must be compiled for job.blocks() and wg, descriptors bind exactly
+/// job.input_words() and job.output_words() non-overlapping words, push layout
+/// matches the shader, caller owns full synchronization and resource lifetime.
+/// No queue submission/completion or secret admission is implied.
+pub unsafe fn record_prepared_sha256(device:&Device,cmd:vk::CommandBuffer,
+    job:&cosm_gpgpu_core::prepared_sha256::PreparedDispatch,
+    binding:BoundDispatch,wg:u32,max_groups:u32)->Result<(),RecordError>{
+    let groups=job.groups(wg,max_groups).map_err(|_|RecordError::Capacity)?;
+    if cmd==vk::CommandBuffer::null() || binding.pipeline==vk::Pipeline::null() ||
+      binding.layout==vk::PipelineLayout::null() || binding.descriptors==vk::DescriptorSet::null() ||
+      binding.groups_x!=groups{return Err(RecordError::InvalidBinding);}
+    let mut bytes=[0u8;16];
+    for (i,w) in job.push_words().iter().enumerate(){bytes[i*4..i*4+4].copy_from_slice(&w.to_ne_bytes());}
+    device.cmd_bind_pipeline(cmd,vk::PipelineBindPoint::COMPUTE,binding.pipeline);
+    device.cmd_bind_descriptor_sets(cmd,vk::PipelineBindPoint::COMPUTE,binding.layout,0,&[binding.descriptors],&[]);
+    device.cmd_push_constants(cmd,binding.layout,vk::ShaderStageFlags::COMPUTE,0,&bytes[..job.push_words().len()*4]);
+    device.cmd_dispatch(cmd,groups,1,1);
+    Ok(())
+}

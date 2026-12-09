@@ -87,17 +87,17 @@ impl ResidentPlan {
 /// counter but not a swap. The next window must begin at next_counter.
 /// Candidate generation is independent; swap application is not.
 /// Caller supplies rank and hash domains; this is not an authority plan generator.
-pub struct ShuffleCursor { next_counter: u32, remaining: usize }
+pub struct ShuffleCursor { next_counter: u32, remaining: usize, rank_len: usize }
 impl ShuffleCursor {
     pub fn new(rank_len: usize, start_counter: u32) -> Result<Self, PlanError> {
         if !(2..=256).contains(&rank_len) { return Err(PlanError::InvalidRank); }
-        Ok(Self { next_counter:start_counter, remaining:rank_len-1 })
+        Ok(Self { next_counter:start_counter, remaining:rank_len-1, rank_len })
     }
     pub fn next_counter(&self) -> u32 { self.next_counter }
     pub fn finished(&self) -> bool { self.remaining == 0 }
     pub fn consume(&mut self, rank: &mut [u8], start: u32, words: &[u32]) -> Result<usize, PlanError> {
         if start != self.next_counter { return Err(PlanError::InvalidWindow); }
-        if rank.len() <= self.remaining || !(2..=256).contains(&rank.len()) { return Err(PlanError::InvalidRank); }
+        if rank.len() != self.rank_len { return Err(PlanError::InvalidRank); }
         let mut used=0;
         for &word in words {
             if self.finished() { break; }
