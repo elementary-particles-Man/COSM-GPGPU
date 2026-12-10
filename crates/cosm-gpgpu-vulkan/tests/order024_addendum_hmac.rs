@@ -1,0 +1,707 @@
+//! ORDER 024 addendum physical KAT and flat/shared/prefix tuning.
+//!
+//! This is an ignored public-fixture test. It uses the existing Vulkan device
+//! directly for an isolated, exact readback probe; it does not alter the
+//! protected runtime or production routing.
+
+use ash::{vk, Device, Entry, Instance};
+use cosm_gpgpu_core::prepared_sha256::{HmacTail, PackError, PreparedDispatch};
+use cosm_gpgpu_core::shared_hmac::{SharedHmacDispatch, SharedJob};
+use std::ffi::CString;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+const COUNTS: [usize; 5] = [1, 16, 64, 256, 512];
+const TEMPLATE_COUNTS: [usize; 4] = [1, 2, 4, 8];
+const PATCH_FIRST: u32 = 5;
+const PATCH_COUNT: u32 = 1;
+
+fn pack<T>(result: Result<T, PackError>) -> Result<T, Box<dyn std::error::Error>> {
+    result.map_err(|error| format!("packing error: {error:?}").into())
+}
+
+#[derive(Clone)]
+struct RawRecord {
+    words: [u32; 32],
+    expected: [u32; 8],
+}
+
+struct Gpu {
+    _entry: Entry,
+    instance: Instance,
+    physical: vk::PhysicalDevice,
+    queue_family: u32,
+    device: Device,
+    queue: vk::Queue,
+    command_pool: vk::CommandPool,
+    command: vk::CommandBuffer,
+    timestamp_period: f32,
+}
+
+struct Kernel {
+    pipeline: vk::Pipeline,
+    layout: vk::PipelineLayout,
+    descriptor_layout: vk::DescriptorSetLayout,
+}
+
+struct RunResult {
+    output: Vec<u32>,
+    gpu_ns: u64,
+    submit_wait_ns: u64,
+    readback_ns: u64,
+}
+
+fn words_to_bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_be_bytes()).collect()
+}
+
+fn parse_fixture(root: &Path) -> Result<Vec<RawRecord>, Box<dyn std::error::Error>> {
+    let path = root.join(".scratch/ri-021/storage4096_hmac.fixture");
+    let lines = std::fs::read_to_string(&path)
+        .map_err(|error| format!("fixture {}: {error}", path.display()))?;
+    let mut rows = lines.lines();
+    assert_eq!(rows.next(), Some("HMAC 8"));
+    let mut records = Vec::new();
+    for _ in 0..8 {
+        let values = rows
+            .next()
+            .ok_or("missing HMAC record")?
+            .split_whitespace()
+            .map(|word| u32::from_str_radix(word, 16))
+            .collect::<Result<Vec<_>, _>>()?;
+        let words: [u32; 32] = values.try_into().map_err(|_| "invalid HMAC record width")?;
+        let padded = words_to_bytes(&words[16..]);
+        let bit_length = u64::from_be_bytes(padded[56..64].try_into()?);
+        let tail_len = usize::try_from(bit_length / 8 - 384)?;
+        assert!(tail_len <= 55 && padded[tail_len] == 0x80);
+        let expected = [0u32; 8];
+        records.push(RawRecord { words, expected });
+    }
+    let expected_line = rows.next().ok_or("missing expected HMAC line")?;
+    let expected_words = expected_line
+        .strip_prefix("EXPECTED ")
+        .ok_or("invalid expected HMAC line")?
+        .split_whitespace()
+        .map(|word| u32::from_str_radix(word, 16))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(expected_words.len(), 64);
+    for (index, record) in records.iter_mut().enumerate() {
+        record
+            .expected
+            .copy_from_slice(&expected_words[index * 8..index * 8 + 8]);
+    }
+    Ok(records)
+}
+
+fn tail(record: &RawRecord) -> HmacTail {
+    let padded = words_to_bytes(&record.words[16..]);
+    let bit_length = u64::from_be_bytes(padded[56..64].try_into().unwrap());
+    let tail_len = usize::try_from(bit_length / 8 - 384).unwrap();
+    HmacTail::new(
+        record.words[..8].try_into().unwrap(),
+        record.words[8..16].try_into().unwrap(),
+        384,
+        &padded[..tail_len],
+    )
+    .unwrap()
+}
+
+fn repeated_tails(records: &[RawRecord], count: usize) -> Vec<HmacTail> {
+    (0..count)
+        .map(|index| tail(&records[index % records.len()]))
+        .collect()
+}
+
+fn repeated_expected(records: &[RawRecord], count: usize) -> Vec<u32> {
+    (0..count)
+        .flat_map(|index| records[index % records.len()].expected)
+        .collect()
+}
+
+fn prefix_record(record_index: usize) -> [u32; 104] {
+    let mut bytes = [0u8; 416];
+    for (index, byte) in bytes[..32].iter_mut().enumerate() {
+        *byte = ((record_index * 11 + index * 3 + 1) & 0xff) as u8;
+    }
+    for (index, byte) in bytes[32..352].iter_mut().enumerate() {
+        let absolute = index;
+        *byte = ((record_index * 29 + absolute * 17 + (absolute >> 5) * 7) & 0xff) as u8;
+    }
+    let tail_start = 352;
+    for (index, byte) in bytes[tail_start..tail_start + 40].iter_mut().enumerate() {
+        let absolute = tail_start + index;
+        *byte = ((record_index * 29 + absolute * 17 + (absolute >> 5) * 7) & 0xff) as u8;
+    }
+    bytes[tail_start + 40] = 0x80;
+    let bit_length = 384u64 + 40;
+    bytes[408..416].copy_from_slice(&(bit_length * 8).to_be_bytes());
+    std::array::from_fn(|index| {
+        u32::from_be_bytes(bytes[index * 4..index * 4 + 4].try_into().unwrap())
+    })
+}
+
+fn prefix_input(records: &[RawRecord], count: usize) -> Vec<u32> {
+    (0..count)
+        .flat_map(|index| {
+            let mut words = prefix_record(index % records.len()).to_vec();
+            let record = &records[index % records.len()];
+            words[88..104].copy_from_slice(&record.words[16..]);
+            words
+        })
+        .collect()
+}
+
+fn expected_for_prefix(records: &[RawRecord], count: usize) -> Vec<u32> {
+    repeated_expected(records, count)
+}
+
+fn shader_path(root: &Path, kind: &str, wg: u32) -> PathBuf {
+    let env_name = match kind {
+        "flat" => match wg {
+            32 => "COSM_HMAC_FLAT_WG32_SPV",
+            _ => "COSM_HMAC_FLAT_WG64_SPV",
+        },
+        "shared" => match wg {
+            32 => "COSM_HMAC_SHARED_WG32_SPV",
+            _ => "COSM_HMAC_SHARED_WG64_SPV",
+        },
+        "prefix" => match wg {
+            32 => "COSM_HMAC_PREFIX_WG32_SPV",
+            _ => "COSM_HMAC_PREFIX_WG64_SPV",
+        },
+        _ => unreachable!(),
+    };
+    std::env::var_os(env_name)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let file_kind = if kind == "prefix" { "gpu_prefix" } else { kind };
+            root.join(format!(
+                ".scratch/ri-024-addendum/hmac_{file_kind}_wg{wg}.spv"
+            ))
+        })
+}
+
+fn memory_type(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+    requirements: vk::MemoryRequirements,
+) -> Result<u32, Box<dyn std::error::Error>> {
+    let properties = unsafe { instance.get_physical_device_memory_properties(physical) };
+    let required = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+    (0..properties.memory_type_count)
+        .find(|index| {
+            requirements.memory_type_bits & (1 << index) != 0
+                && properties.memory_types[*index as usize]
+                    .property_flags
+                    .contains(required)
+        })
+        .ok_or_else(|| "no host-visible coherent memory type".into())
+}
+
+unsafe fn create_buffer(
+    gpu: &Gpu,
+    bytes: &[u8],
+) -> Result<(vk::Buffer, vk::DeviceMemory), Box<dyn std::error::Error>> {
+    let size = bytes.len().max(4) as u64;
+    let buffer = gpu.device.create_buffer(
+        &vk::BufferCreateInfo::builder()
+            .size(size)
+            .usage(vk::BufferUsageFlags::STORAGE_BUFFER)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE),
+        None,
+    )?;
+    let requirements = gpu.device.get_buffer_memory_requirements(buffer);
+    let memory = gpu.device.allocate_memory(
+        &vk::MemoryAllocateInfo::builder()
+            .allocation_size(requirements.size)
+            .memory_type_index(memory_type(&gpu.instance, gpu.physical, requirements)?),
+        None,
+    )?;
+    gpu.device.bind_buffer_memory(buffer, memory, 0)?;
+    let mapped = gpu
+        .device
+        .map_memory(memory, 0, size, vk::MemoryMapFlags::empty())?;
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapped.cast(), bytes.len());
+    if size > bytes.len() as u64 {
+        std::ptr::write_bytes(
+            mapped.cast::<u8>().add(bytes.len()),
+            0,
+            size as usize - bytes.len(),
+        );
+    }
+    gpu.device.unmap_memory(memory);
+    Ok((buffer, memory))
+}
+
+unsafe fn create_gpu() -> Result<Gpu, Box<dyn std::error::Error>> {
+    let entry = Entry::load().map_err(|error| format!("Vulkan loader: {error}"))?;
+    let app_name = CString::new("cosm-order024-addendum-hmac")?;
+    let engine_name = CString::new("cosm-gpgpu")?;
+    let app = vk::ApplicationInfo::builder()
+        .application_name(&app_name)
+        .engine_name(&engine_name)
+        .api_version(vk::API_VERSION_1_0);
+    let instance = entry.create_instance(
+        &vk::InstanceCreateInfo::builder().application_info(&app),
+        None,
+    )?;
+    let physical = instance
+        .enumerate_physical_devices()?
+        .into_iter()
+        .filter(|device| {
+            instance.get_physical_device_properties(*device).device_type
+                == vk::PhysicalDeviceType::DISCRETE_GPU
+        })
+        .find_map(|device| {
+            instance
+                .get_physical_device_queue_family_properties(device)
+                .iter()
+                .enumerate()
+                .find(|(_, properties)| properties.queue_flags.contains(vk::QueueFlags::COMPUTE))
+                .map(|(index, _)| (device, index as u32))
+        })
+        .or_else(|| {
+            instance
+                .enumerate_physical_devices()
+                .ok()?
+                .into_iter()
+                .find_map(|device| {
+                    instance
+                        .get_physical_device_queue_family_properties(device)
+                        .iter()
+                        .enumerate()
+                        .find(|(_, properties)| {
+                            properties.queue_flags.contains(vk::QueueFlags::COMPUTE)
+                        })
+                        .map(|(index, _)| (device, index as u32))
+                })
+        })
+        .ok_or("no compute Vulkan device")?;
+    let queue_properties = instance.get_physical_device_queue_family_properties(physical.0);
+    if queue_properties[physical.1 as usize].timestamp_valid_bits == 0 {
+        return Err("selected queue has no timestamp support".into());
+    }
+    let priorities = [1.0f32];
+    let queue_info = [vk::DeviceQueueCreateInfo::builder()
+        .queue_family_index(physical.1)
+        .queue_priorities(&priorities)
+        .build()];
+    let device = instance.create_device(
+        physical.0,
+        &vk::DeviceCreateInfo::builder().queue_create_infos(&queue_info),
+        None,
+    )?;
+    let queue = device.get_device_queue(physical.1, 0);
+    let command_pool = device.create_command_pool(
+        &vk::CommandPoolCreateInfo::builder()
+            .queue_family_index(physical.1)
+            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+        None,
+    )?;
+    let command = device.allocate_command_buffers(
+        &vk::CommandBufferAllocateInfo::builder()
+            .command_pool(command_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1),
+    )?[0];
+    let properties = instance.get_physical_device_properties(physical.0);
+    Ok(Gpu {
+        _entry: entry,
+        instance,
+        physical: physical.0,
+        queue_family: physical.1,
+        device,
+        queue,
+        command_pool,
+        command,
+        timestamp_period: properties.limits.timestamp_period,
+    })
+}
+
+unsafe fn create_kernel(
+    gpu: &Gpu,
+    path: &Path,
+    push_bytes: u32,
+) -> Result<Kernel, Box<dyn std::error::Error>> {
+    let bindings = [
+        vk::DescriptorSetLayoutBinding::builder()
+            .binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::COMPUTE)
+            .build(),
+        vk::DescriptorSetLayoutBinding::builder()
+            .binding(1)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::COMPUTE)
+            .build(),
+    ];
+    let descriptor_layout = gpu.device.create_descriptor_set_layout(
+        &vk::DescriptorSetLayoutCreateInfo::builder().bindings(&bindings),
+        None,
+    )?;
+    let range = [vk::PushConstantRange::builder()
+        .stage_flags(vk::ShaderStageFlags::COMPUTE)
+        .offset(0)
+        .size(push_bytes)
+        .build()];
+    let pipeline_layout = gpu.device.create_pipeline_layout(
+        &vk::PipelineLayoutCreateInfo::builder()
+            .set_layouts(&[descriptor_layout])
+            .push_constant_ranges(&range),
+        None,
+    )?;
+    let bytes =
+        std::fs::read(path).map_err(|error| format!("shader {}: {error}", path.display()))?;
+    let code = ash::util::read_spv(&mut Cursor::new(bytes))?;
+    let module = gpu
+        .device
+        .create_shader_module(&vk::ShaderModuleCreateInfo::builder().code(&code), None)?;
+    let entry = CString::new("main")?;
+    let stage = vk::PipelineShaderStageCreateInfo::builder()
+        .stage(vk::ShaderStageFlags::COMPUTE)
+        .module(module)
+        .name(&entry);
+    let pipeline = match gpu.device.create_compute_pipelines(
+        vk::PipelineCache::null(),
+        &[vk::ComputePipelineCreateInfo::builder()
+            .stage(stage.build())
+            .layout(pipeline_layout)
+            .build()],
+        None,
+    ) {
+        Ok(pipelines) => pipelines[0],
+        Err((_, error)) => {
+            gpu.device.destroy_shader_module(module, None);
+            gpu.device.destroy_pipeline_layout(pipeline_layout, None);
+            gpu.device
+                .destroy_descriptor_set_layout(descriptor_layout, None);
+            return Err(error.into());
+        }
+    };
+    gpu.device.destroy_shader_module(module, None);
+    Ok(Kernel {
+        pipeline,
+        layout: pipeline_layout,
+        descriptor_layout,
+    })
+}
+
+unsafe fn destroy_kernel(gpu: &Gpu, kernel: Kernel) {
+    gpu.device.destroy_pipeline(kernel.pipeline, None);
+    gpu.device.destroy_pipeline_layout(kernel.layout, None);
+    gpu.device
+        .destroy_descriptor_set_layout(kernel.descriptor_layout, None);
+}
+
+unsafe fn run(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    input: &[u32],
+    output_words: usize,
+    push_words: &[u32],
+    groups: u32,
+) -> Result<RunResult, Box<dyn std::error::Error>> {
+    let input_bytes = input
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let output_bytes = vec![0u8; output_words * 4];
+    let (input_buffer, input_memory) = create_buffer(gpu, &input_bytes)?;
+    let (output_buffer, output_memory) = create_buffer(gpu, &output_bytes)?;
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(2)
+        .build()];
+    let descriptor_pool = gpu.device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(1)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let descriptor_set = gpu.device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&[kernel.descriptor_layout]),
+    )?[0];
+    let input_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(input_buffer)
+        .offset(0)
+        .range(input_bytes.len() as u64)
+        .build()];
+    let output_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(output_buffer)
+        .offset(0)
+        .range(output_bytes.len() as u64)
+        .build()];
+    let writes = [
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&input_info)
+            .build(),
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(1)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&output_info)
+            .build(),
+    ];
+    gpu.device.update_descriptor_sets(&writes, &[]);
+    let query_pool = gpu.device.create_query_pool(
+        &vk::QueryPoolCreateInfo::builder()
+            .query_type(vk::QueryType::TIMESTAMP)
+            .query_count(2),
+        None,
+    )?;
+    let fence = gpu
+        .device
+        .create_fence(&vk::FenceCreateInfo::default(), None)?;
+    let started = Instant::now();
+    gpu.device
+        .reset_command_buffer(gpu.command, vk::CommandBufferResetFlags::empty())?;
+    gpu.device
+        .begin_command_buffer(gpu.command, &vk::CommandBufferBeginInfo::builder())?;
+    gpu.device
+        .cmd_reset_query_pool(gpu.command, query_pool, 0, 2);
+    gpu.device.cmd_write_timestamp(
+        gpu.command,
+        vk::PipelineStageFlags::TOP_OF_PIPE,
+        query_pool,
+        0,
+    );
+    gpu.device
+        .cmd_bind_pipeline(gpu.command, vk::PipelineBindPoint::COMPUTE, kernel.pipeline);
+    gpu.device.cmd_bind_descriptor_sets(
+        gpu.command,
+        vk::PipelineBindPoint::COMPUTE,
+        kernel.layout,
+        0,
+        &[descriptor_set],
+        &[],
+    );
+    let push_bytes = push_words
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    gpu.device.cmd_push_constants(
+        gpu.command,
+        kernel.layout,
+        vk::ShaderStageFlags::COMPUTE,
+        0,
+        &push_bytes,
+    );
+    gpu.device.cmd_dispatch(gpu.command, groups, 1, 1);
+    gpu.device.cmd_write_timestamp(
+        gpu.command,
+        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+        query_pool,
+        1,
+    );
+    gpu.device.end_command_buffer(gpu.command)?;
+    let command_buffers = [gpu.command];
+    gpu.device.queue_submit(
+        gpu.queue,
+        &[vk::SubmitInfo::builder()
+            .command_buffers(&command_buffers)
+            .build()],
+        fence,
+    )?;
+    gpu.device.wait_for_fences(&[fence], true, u64::MAX)?;
+    let submit_wait_ns = started.elapsed().as_nanos() as u64;
+    let mut timestamps = [0u64; 2];
+    gpu.device.get_query_pool_results(
+        query_pool,
+        0,
+        2,
+        &mut timestamps,
+        vk::QueryResultFlags::TYPE_64,
+    )?;
+    let gpu_ns =
+        (((timestamps[1] - timestamps[0]) as f64) * f64::from(gpu.timestamp_period)) as u64;
+    let read_started = Instant::now();
+    let mapped = gpu.device.map_memory(
+        output_memory,
+        0,
+        output_bytes.len() as u64,
+        vk::MemoryMapFlags::empty(),
+    )?;
+    let output = std::slice::from_raw_parts(mapped.cast::<u32>(), output_words).to_vec();
+    gpu.device.unmap_memory(output_memory);
+    let readback_ns = read_started.elapsed().as_nanos() as u64;
+    gpu.device.destroy_fence(fence, None);
+    gpu.device.destroy_query_pool(query_pool, None);
+    gpu.device.destroy_descriptor_pool(descriptor_pool, None);
+    gpu.device.destroy_buffer(input_buffer, None);
+    gpu.device.free_memory(input_memory, None);
+    gpu.device.destroy_buffer(output_buffer, None);
+    gpu.device.free_memory(output_memory, None);
+    Ok(RunResult {
+        output,
+        gpu_ns,
+        submit_wait_ns,
+        readback_ns,
+    })
+}
+
+unsafe fn shutdown(gpu: Gpu) {
+    let _ = gpu.device.device_wait_idle();
+    gpu.device.destroy_command_pool(gpu.command_pool, None);
+    gpu.device.destroy_device(None);
+    gpu.instance.destroy_instance(None);
+}
+
+fn assert_output(actual: &[u32], expected: &[u32], label: &str) {
+    assert_eq!(actual, expected, "physical HMAC mismatch: {label}");
+}
+
+#[test]
+#[ignore = "requires physical Vulkan device and compiled public HMAC shaders"]
+fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn std::error::Error>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let records = parse_fixture(&root)?;
+    let gpu = unsafe { create_gpu()? };
+    let mut kernels = Vec::new();
+    for wg in [32u32, 64] {
+        kernels.push((
+            wg,
+            unsafe { create_kernel(&gpu, &shader_path(&root, "flat", wg), 4)? },
+            "flat",
+        ));
+        kernels.push((
+            wg,
+            unsafe { create_kernel(&gpu, &shader_path(&root, "shared", wg), 16)? },
+            "shared",
+        ));
+        kernels.push((
+            wg,
+            unsafe { create_kernel(&gpu, &shader_path(&root, "prefix", wg), 4)? },
+            "prefix",
+        ));
+    }
+
+    for wg in [32u32, 64] {
+        let flat_kernel = &kernels
+            .iter()
+            .find(|(size, _, kind)| *size == wg && *kind == "flat")
+            .unwrap()
+            .1;
+        let shared_kernel = &kernels
+            .iter()
+            .find(|(size, _, kind)| *size == wg && *kind == "shared")
+            .unwrap()
+            .1;
+        let prefix_kernel = &kernels
+            .iter()
+            .find(|(size, _, kind)| *size == wg && *kind == "prefix")
+            .unwrap()
+            .1;
+        for count in COUNTS {
+            let flat_pack_started = Instant::now();
+            let flat_tails = repeated_tails(&records, count);
+            let flat = pack(PreparedDispatch::hmac(&flat_tails, count as u32))?;
+            let flat_pack_ns = flat_pack_started.elapsed().as_nanos() as u64;
+            let flat_groups = pack(flat.groups(wg, 1024))?;
+            let flat_run = unsafe {
+                run(
+                    &gpu,
+                    flat_kernel,
+                    flat.input_words(),
+                    count * 8,
+                    flat.push_words(),
+                    flat_groups,
+                )?
+            };
+            assert_output(
+                &flat_run.output,
+                &repeated_expected(&records, count),
+                &format!("flat count={count} wg={wg}"),
+            );
+            println!("ORDER024_ADDENDUM_AB,variant=FLAT,wg={wg},templates=0,count={count},host_pack_ns={flat_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+                flat_run.gpu_ns, flat_run.submit_wait_ns, flat_run.readback_ns, flat.input_words().len()*4, flat.output_words()*4);
+
+            for template_count in TEMPLATE_COUNTS {
+                let shared_pack_started = Instant::now();
+                let templates = repeated_tails(&records, template_count);
+                let jobs = (0..count)
+                    .map(|index| SharedJob {
+                        template: (index % template_count) as u32,
+                        tail: &templates[index % template_count],
+                    })
+                    .collect::<Vec<_>>();
+                let shared = pack(SharedHmacDispatch::build(
+                    &templates,
+                    &jobs,
+                    PATCH_FIRST,
+                    PATCH_COUNT,
+                    count as u32,
+                    1_000_000,
+                ))?;
+                let shared_pack_ns = shared_pack_started.elapsed().as_nanos() as u64;
+                let shared_groups = pack(shared.groups(wg, 1024))?;
+                let shared_run = unsafe {
+                    run(
+                        &gpu,
+                        shared_kernel,
+                        shared.input_words(),
+                        count * 8,
+                        shared.push_words(),
+                        shared_groups,
+                    )?
+                };
+                let shared_expected = repeated_expected(&records[..template_count], count);
+                assert_output(
+                    &shared_run.output,
+                    &shared_expected,
+                    &format!("shared templates={template_count} count={count} wg={wg}"),
+                );
+                println!("ORDER024_ADDENDUM_AB,variant=SHARED,wg={wg},templates={template_count},count={count},host_pack_ns={shared_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+                    shared_run.gpu_ns, shared_run.submit_wait_ns, shared_run.readback_ns, shared.input_words().len()*4, shared.output_words()*4);
+            }
+
+            let prefix_pack_started = Instant::now();
+            let prefix = prefix_input(&records, count);
+            let prefix_pack_ns = prefix_pack_started.elapsed().as_nanos() as u64;
+            let prefix_expected = expected_for_prefix(&records, count);
+            let push = [count as u32];
+            let prefix_run = unsafe {
+                run(
+                    &gpu,
+                    prefix_kernel,
+                    &prefix,
+                    count * 8,
+                    &push,
+                    (count as u32 + wg - 1) / wg,
+                )?
+            };
+            assert_output(
+                &prefix_run.output,
+                &prefix_expected,
+                &format!("gpu-prefix count={count} wg={wg}"),
+            );
+            println!("ORDER024_ADDENDUM_PREFIX,wg={wg},count={count},host_pack_ns={prefix_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+                prefix_run.gpu_ns, prefix_run.submit_wait_ns, prefix_run.readback_ns, prefix.len()*4, prefix_run.output.len()*4);
+        }
+    }
+
+    let device_name =
+        unsafe { gpu.instance.get_physical_device_properties(gpu.physical) }.device_name;
+    let device_name_bytes = device_name
+        .iter()
+        .map(|value| *value as u8)
+        .take_while(|value| *value != 0)
+        .collect::<Vec<_>>();
+    let device_name = String::from_utf8_lossy(&device_name_bytes);
+    println!(
+        "ORDER024_ADDENDUM_DEVICE,name={device_name},queue_family={}",
+        gpu.queue_family
+    );
+    for (_, kernel, _) in kernels {
+        unsafe { destroy_kernel(&gpu, kernel) };
+    }
+    unsafe { shutdown(gpu) };
+    Ok(())
+}
