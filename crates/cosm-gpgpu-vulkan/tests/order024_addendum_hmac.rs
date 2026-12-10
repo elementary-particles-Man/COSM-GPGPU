@@ -8,7 +8,7 @@ use ash::{vk, Device, Entry, Instance};
 use cosm_gpgpu_core::prepared_sha256::{
     HmacPrefixDispatch, HmacPrefixMaterial, HmacTail, PackError, PreparedDispatch,
 };
-use cosm_gpgpu_core::shared_hmac::{SharedHmacDispatch, SharedJob};
+use cosm_gpgpu_core::shared_hmac::{SharedHmacDispatch, SharedHmacSplitDispatch, SharedJob};
 use cosm_gpgpu_vulkan::resident_chain::{self, BoundDispatch};
 use std::ffi::CString;
 use std::io::Cursor;
@@ -161,6 +161,14 @@ fn shader_path(root: &Path, kind: &str, wg: u32) -> PathBuf {
             32 => "COSM_HMAC_SHARED_WG32_SPV",
             _ => "COSM_HMAC_SHARED_WG64_SPV",
         },
+        "split" => match wg {
+            32 => "COSM_HMAC_SHARED_SPLIT_WG32_SPV",
+            _ => "COSM_HMAC_SHARED_SPLIT_WG64_SPV",
+        },
+        "split_outer" => match wg {
+            32 => "COSM_HMAC_SHARED_SPLIT_OUTER_WG32_SPV",
+            _ => "COSM_HMAC_SHARED_SPLIT_OUTER_WG64_SPV",
+        },
         "prefix" => match wg {
             32 => "COSM_HMAC_PREFIX_WG32_SPV",
             _ => "COSM_HMAC_PREFIX_WG64_SPV",
@@ -170,10 +178,18 @@ fn shader_path(root: &Path, kind: &str, wg: u32) -> PathBuf {
     std::env::var_os(env_name)
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            let file_kind = if kind == "prefix" { "gpu_prefix" } else { kind };
-            root.join(format!(
-                ".scratch/ri-024-addendum/hmac_{file_kind}_wg{wg}.spv"
-            ))
+            let file_kind = match kind {
+                "prefix" => "gpu_prefix",
+                "split" => "shared_split",
+                "split_outer" => "shared_split_outer",
+                _ => kind,
+            };
+            let dir = if kind == "split" || kind == "split_outer" {
+                ".scratch/ri-027"
+            } else {
+                ".scratch/ri-024-addendum"
+            };
+            root.join(format!("{dir}/hmac_{file_kind}_wg{wg}.spv"))
         })
 }
 
@@ -318,7 +334,11 @@ unsafe fn create_kernel(
     gpu: &Gpu,
     path: &Path,
     push_bytes: u32,
+    descriptor_count: u32,
 ) -> Result<Kernel, Box<dyn std::error::Error>> {
+    if !(2..=3).contains(&descriptor_count) {
+        return Err(format!("unsupported descriptor count: {descriptor_count}").into());
+    }
     let bindings = [
         vk::DescriptorSetLayoutBinding::builder()
             .binding(0)
@@ -332,9 +352,16 @@ unsafe fn create_kernel(
             .descriptor_count(1)
             .stage_flags(vk::ShaderStageFlags::COMPUTE)
             .build(),
+        vk::DescriptorSetLayoutBinding::builder()
+            .binding(2)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::COMPUTE)
+            .build(),
     ];
     let descriptor_layout = gpu.device.create_descriptor_set_layout(
-        &vk::DescriptorSetLayoutCreateInfo::builder().bindings(&bindings),
+        &vk::DescriptorSetLayoutCreateInfo::builder()
+            .bindings(&bindings[..descriptor_count as usize]),
         None,
     )?;
     let range = [vk::PushConstantRange::builder()
@@ -579,6 +606,169 @@ unsafe fn run(
     })
 }
 
+unsafe fn run_split(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    job: &SharedHmacSplitDispatch,
+    output_words: usize,
+    wg: u32,
+    groups: u32,
+) -> Result<RunResult, Box<dyn std::error::Error>> {
+    let template_bytes = job
+        .template_words()
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let payload_bytes = job
+        .payload_words()
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let output_bytes = vec![0u8; output_words * 4];
+    let (template_buffer, template_memory) = create_buffer(gpu, &template_bytes)?;
+    let (payload_buffer, payload_memory) = create_buffer(gpu, &payload_bytes)?;
+    let (output_buffer, output_memory) = create_buffer(gpu, &output_bytes)?;
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(3)
+        .build()];
+    let descriptor_pool = gpu.device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(1)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let descriptor_set = gpu.device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&[kernel.descriptor_layout]),
+    )?[0];
+    let template_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(template_buffer)
+        .offset(0)
+        .range(template_bytes.len() as u64)
+        .build()];
+    let payload_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(payload_buffer)
+        .offset(0)
+        .range(payload_bytes.len() as u64)
+        .build()];
+    let output_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(output_buffer)
+        .offset(0)
+        .range(output_bytes.len() as u64)
+        .build()];
+    let writes = [
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&template_info)
+            .build(),
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(1)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&payload_info)
+            .build(),
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(2)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&output_info)
+            .build(),
+    ];
+    gpu.device.update_descriptor_sets(&writes, &[]);
+    let query_pool = gpu.device.create_query_pool(
+        &vk::QueryPoolCreateInfo::builder()
+            .query_type(vk::QueryType::TIMESTAMP)
+            .query_count(2),
+        None,
+    )?;
+    let fence = gpu
+        .device
+        .create_fence(&vk::FenceCreateInfo::default(), None)?;
+    let started = Instant::now();
+    gpu.device
+        .reset_command_buffer(gpu.command, vk::CommandBufferResetFlags::empty())?;
+    gpu.device
+        .begin_command_buffer(gpu.command, &vk::CommandBufferBeginInfo::builder())?;
+    gpu.device
+        .cmd_reset_query_pool(gpu.command, query_pool, 0, 2);
+    gpu.device.cmd_write_timestamp(
+        gpu.command,
+        vk::PipelineStageFlags::TOP_OF_PIPE,
+        query_pool,
+        0,
+    );
+    resident_chain::record_shared_hmac_split(
+        &gpu.device,
+        gpu.command,
+        job,
+        BoundDispatch {
+            pipeline: kernel.pipeline,
+            layout: kernel.layout,
+            descriptors: descriptor_set,
+            groups_x: groups,
+        },
+        wg,
+        1024,
+    )
+    .map_err(|error| format!("split HMAC ABI recording failed: {error:?}"))?;
+    gpu.device.cmd_write_timestamp(
+        gpu.command,
+        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+        query_pool,
+        1,
+    );
+    gpu.device.end_command_buffer(gpu.command)?;
+    let command_buffers = [gpu.command];
+    gpu.device.queue_submit(
+        gpu.queue,
+        &[vk::SubmitInfo::builder()
+            .command_buffers(&command_buffers)
+            .build()],
+        fence,
+    )?;
+    gpu.device.wait_for_fences(&[fence], true, u64::MAX)?;
+    let submit_wait_ns = started.elapsed().as_nanos() as u64;
+    let mut timestamps = [0u64; 2];
+    gpu.device.get_query_pool_results(
+        query_pool,
+        0,
+        2,
+        &mut timestamps,
+        vk::QueryResultFlags::TYPE_64,
+    )?;
+    let gpu_ns =
+        (((timestamps[1] - timestamps[0]) as f64) * f64::from(gpu.timestamp_period)) as u64;
+    let read_started = Instant::now();
+    let mapped = gpu.device.map_memory(
+        output_memory,
+        0,
+        output_bytes.len() as u64,
+        vk::MemoryMapFlags::empty(),
+    )?;
+    let output = std::slice::from_raw_parts(mapped.cast::<u32>(), output_words).to_vec();
+    gpu.device.unmap_memory(output_memory);
+    let readback_ns = read_started.elapsed().as_nanos() as u64;
+    gpu.device.destroy_fence(fence, None);
+    gpu.device.destroy_query_pool(query_pool, None);
+    gpu.device.destroy_descriptor_pool(descriptor_pool, None);
+    gpu.device.destroy_buffer(template_buffer, None);
+    gpu.device.free_memory(template_memory, None);
+    gpu.device.destroy_buffer(payload_buffer, None);
+    gpu.device.free_memory(payload_memory, None);
+    gpu.device.destroy_buffer(output_buffer, None);
+    gpu.device.free_memory(output_memory, None);
+    Ok(RunResult {
+        output,
+        gpu_ns,
+        submit_wait_ns,
+        readback_ns,
+    })
+}
+
 unsafe fn shutdown(gpu: Gpu) {
     let _ = gpu.device.device_wait_idle();
     gpu.device.destroy_command_pool(gpu.command_pool, None);
@@ -600,17 +790,17 @@ fn order026_shared_hmac_full_material_physical_kat() -> Result<(), Box<dyn std::
     for wg in [32u32, 64] {
         kernels.push((
             wg,
-            unsafe { create_kernel(&gpu, &shader_path(&root, "flat", wg), 4)? },
+            unsafe { create_kernel(&gpu, &shader_path(&root, "flat", wg), 4, 2)? },
             "flat",
         ));
         kernels.push((
             wg,
-            unsafe { create_kernel(&gpu, &shader_path(&root, "shared", wg), 16)? },
+            unsafe { create_kernel(&gpu, &shader_path(&root, "shared", wg), 16, 2)? },
             "shared",
         ));
         kernels.push((
             wg,
-            unsafe { create_kernel(&gpu, &shader_path(&root, "prefix", wg), 4)? },
+            unsafe { create_kernel(&gpu, &shader_path(&root, "prefix", wg), 4, 2)? },
             "prefix",
         ));
     }
@@ -735,6 +925,110 @@ fn order026_shared_hmac_full_material_physical_kat() -> Result<(), Box<dyn std::
     let device_name = String::from_utf8_lossy(&device_name_bytes);
     println!(
         "ORDER026_DEVICE,name={device_name},queue_family={}",
+        gpu.queue_family
+    );
+    for (_, kernel, _) in kernels {
+        unsafe { destroy_kernel(&gpu, kernel) };
+    }
+    unsafe { shutdown(gpu) };
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires physical Vulkan device and compiled split HMAC shader"]
+fn order027_split_material_payload_physical_kat() -> Result<(), Box<dyn std::error::Error>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let records = parse_fixture(&root)?;
+    let gpu = unsafe { create_gpu()? };
+    let mut kernels = Vec::new();
+    for variant in ["split_outer", "split"] {
+        for wg in [32u32, 64] {
+            kernels.push((
+                wg,
+                unsafe { create_kernel(&gpu, &shader_path(&root, variant, wg), 16, 3)? },
+                variant,
+            ));
+        }
+    }
+
+    // Warm each pipeline once before measuring. RADV may lazily specialize a
+    // newly created pipeline on its first dispatch; without this guard,
+    // creation order is incorrectly reported as shader performance.
+    let warm_templates = repeated_tails(&records, 1);
+    let warm_jobs = vec![SharedJob {
+        template: 0,
+        tail: &warm_templates[0],
+    }];
+    let warm_split = pack(SharedHmacSplitDispatch::build(
+        &warm_templates,
+        &warm_jobs,
+        PATCH_FIRST,
+        PATCH_COUNT,
+        1,
+        1_000_000,
+        1_000_000,
+    ))?;
+    for (wg, kernel, _) in &kernels {
+        let groups = pack(warm_split.groups(*wg, 1024))?;
+        let _ = unsafe { run_split(&gpu, kernel, &warm_split, 8, *wg, groups)? };
+    }
+
+    for wg in [32u32, 64] {
+        for count in COUNTS {
+            for template_count in TEMPLATE_COUNTS {
+                let pack_started = Instant::now();
+                let templates = repeated_tails(&records, template_count);
+                let jobs = (0..count)
+                    .map(|index| SharedJob {
+                        template: (index % template_count) as u32,
+                        tail: &templates[index % template_count],
+                    })
+                    .collect::<Vec<_>>();
+                let split = pack(SharedHmacSplitDispatch::build(
+                    &templates,
+                    &jobs,
+                    PATCH_FIRST,
+                    PATCH_COUNT,
+                    count as u32,
+                    1_000_000,
+                    1_000_000,
+                ))?;
+                let pack_ns = pack_started.elapsed().as_nanos() as u64;
+                let groups = pack(split.groups(wg, 1024))?;
+                for variant in ["split_outer", "split"] {
+                    let kernel = &kernels
+                        .iter()
+                        .find(|(size, _, kind)| *size == wg && *kind == variant)
+                        .unwrap()
+                        .1;
+                    let result = unsafe {
+                        run_split(&gpu, kernel, &split, count * 8, wg, groups)?
+                    };
+                    assert_output(
+                        &result.output,
+                        &repeated_expected(&records[..template_count], count),
+                        &format!(
+                            "split variant={variant} templates={template_count} count={count} wg={wg}"
+                        ),
+                    );
+                    println!("ORDER027_SPLIT_AB,variant={variant},record_path=resident_chain_shared_hmac_split_adapter,wg={wg},templates={template_count},count={count},host_pack_ns={pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},template_bytes={},payload_bytes={},total_input_bytes={},output_bytes={}",
+                        result.gpu_ns, result.submit_wait_ns, result.readback_ns,
+                        split.template_words().len()*4, split.payload_words().len()*4,
+                        split.full_input_words()*4, split.output_words()*4);
+                }
+            }
+        }
+    }
+
+    let device_name = unsafe { gpu.instance.get_physical_device_properties(gpu.physical) }.device_name;
+    let device_name_bytes = device_name
+        .iter()
+        .map(|value| *value as u8)
+        .take_while(|value| *value != 0)
+        .collect::<Vec<_>>();
+    let device_name = String::from_utf8_lossy(&device_name_bytes);
+    println!(
+        "ORDER027_DEVICE,name={device_name},queue_family={}",
         gpu.queue_family
     );
     for (_, kernel, _) in kernels {
