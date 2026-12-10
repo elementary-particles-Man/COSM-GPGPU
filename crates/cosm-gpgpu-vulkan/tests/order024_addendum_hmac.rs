@@ -5,7 +5,9 @@
 //! protected runtime or production routing.
 
 use ash::{vk, Device, Entry, Instance};
-use cosm_gpgpu_core::prepared_sha256::{HmacTail, PackError, PreparedDispatch};
+use cosm_gpgpu_core::prepared_sha256::{
+    HmacPrefixDispatch, HmacPrefixMaterial, HmacTail, PackError, PreparedDispatch,
+};
 use cosm_gpgpu_core::shared_hmac::{SharedHmacDispatch, SharedJob};
 use cosm_gpgpu_vulkan::resident_chain::{self, BoundDispatch};
 use std::ffi::CString;
@@ -51,6 +53,11 @@ struct RunResult {
     gpu_ns: u64,
     submit_wait_ns: u64,
     readback_ns: u64,
+}
+
+enum AdapterJob<'a> {
+    Shared(&'a SharedHmacDispatch),
+    Prefix(&'a HmacPrefixDispatch),
 }
 
 fn words_to_bytes(words: &[u32]) -> Vec<u8> {
@@ -120,40 +127,27 @@ fn repeated_expected(records: &[RawRecord], count: usize) -> Vec<u32> {
         .collect()
 }
 
-fn prefix_record(record_index: usize) -> [u32; 104] {
-    let mut bytes = [0u8; 416];
-    for (index, byte) in bytes[..32].iter_mut().enumerate() {
+fn prefix_material(record_index: usize, record: &RawRecord) -> HmacPrefixMaterial {
+    let mut key = [0u8; 32];
+    for (index, byte) in key.iter_mut().enumerate() {
         *byte = ((record_index * 11 + index * 3 + 1) & 0xff) as u8;
     }
-    for (index, byte) in bytes[32..352].iter_mut().enumerate() {
-        let absolute = index;
-        *byte = ((record_index * 29 + absolute * 17 + (absolute >> 5) * 7) & 0xff) as u8;
+    let mut prefix = [0u8; 320];
+    for (index, byte) in prefix.iter_mut().enumerate() {
+        *byte = ((record_index * 29 + index * 17 + (index >> 5) * 7) & 0xff) as u8;
     }
-    let tail_start = 352;
-    for (index, byte) in bytes[tail_start..tail_start + 40].iter_mut().enumerate() {
-        let absolute = tail_start + index;
-        *byte = ((record_index * 29 + absolute * 17 + (absolute >> 5) * 7) & 0xff) as u8;
-    }
-    bytes[tail_start + 40] = 0x80;
-    let bit_length = 384u64 + 40;
-    bytes[408..416].copy_from_slice(&(bit_length * 8).to_be_bytes());
-    std::array::from_fn(|index| {
-        u32::from_be_bytes(bytes[index * 4..index * 4 + 4].try_into().unwrap())
-    })
+    let padded_tail = words_to_bytes(&record.words[16..]);
+    HmacPrefixMaterial::new(&key, &prefix, &padded_tail[..40]).unwrap()
 }
 
-fn prefix_input(records: &[RawRecord], count: usize) -> Vec<u32> {
-    (0..count)
-        .flat_map(|index| {
-            let mut words = prefix_record(index % records.len()).to_vec();
-            let record = &records[index % records.len()];
-            words[88..104].copy_from_slice(&record.words[16..]);
-            words
-        })
-        .collect()
+fn prefix_dispatch(records: &[RawRecord], count: usize) -> HmacPrefixDispatch {
+    let materials = (0..count)
+        .map(|index| prefix_material(index % records.len(), &records[index % records.len()]))
+        .collect::<Vec<_>>();
+    HmacPrefixDispatch::build(&materials, count as u32, (count * 104) as u32).unwrap()
 }
 
-fn expected_for_prefix(records: &[RawRecord], count: usize) -> Vec<u32> {
+fn prefix_expected(records: &[RawRecord], count: usize) -> Vec<u32> {
     repeated_expected(records, count)
 }
 
@@ -405,7 +399,7 @@ unsafe fn run(
     push_words: &[u32],
     wg: u32,
     groups: u32,
-    shared_job: Option<&SharedHmacDispatch>,
+    adapter_job: Option<AdapterJob<'_>>,
 ) -> Result<RunResult, Box<dyn std::error::Error>> {
     let input_bytes = input
         .iter()
@@ -476,8 +470,8 @@ unsafe fn run(
         query_pool,
         0,
     );
-    if let Some(shared_job) = shared_job {
-        resident_chain::record_shared_hmac(
+    match adapter_job {
+        Some(AdapterJob::Shared(shared_job)) => resident_chain::record_shared_hmac(
             &gpu.device,
             gpu.command,
             shared_job,
@@ -490,30 +484,48 @@ unsafe fn run(
             wg,
             1024,
         )
-        .map_err(|error| format!("shared HMAC ABI recording failed: {error:?}"))?;
-    } else {
-        gpu.device
-            .cmd_bind_pipeline(gpu.command, vk::PipelineBindPoint::COMPUTE, kernel.pipeline);
-        gpu.device.cmd_bind_descriptor_sets(
+        .map_err(|error| format!("shared HMAC ABI recording failed: {error:?}"))?,
+        Some(AdapterJob::Prefix(prefix_job)) => resident_chain::record_hmac_prefix(
+            &gpu.device,
             gpu.command,
-            vk::PipelineBindPoint::COMPUTE,
-            kernel.layout,
-            0,
-            &[descriptor_set],
-            &[],
-        );
-        let push_bytes = push_words
-            .iter()
-            .flat_map(|word| word.to_ne_bytes())
-            .collect::<Vec<_>>();
-        gpu.device.cmd_push_constants(
-            gpu.command,
-            kernel.layout,
-            vk::ShaderStageFlags::COMPUTE,
-            0,
-            &push_bytes,
-        );
-        gpu.device.cmd_dispatch(gpu.command, groups, 1, 1);
+            prefix_job,
+            BoundDispatch {
+                pipeline: kernel.pipeline,
+                layout: kernel.layout,
+                descriptors: descriptor_set,
+                groups_x: groups,
+            },
+            wg,
+            1024,
+        )
+        .map_err(|error| format!("HMAC prefix ABI recording failed: {error:?}"))?,
+        None => {
+            gpu.device.cmd_bind_pipeline(
+                gpu.command,
+                vk::PipelineBindPoint::COMPUTE,
+                kernel.pipeline,
+            );
+            gpu.device.cmd_bind_descriptor_sets(
+                gpu.command,
+                vk::PipelineBindPoint::COMPUTE,
+                kernel.layout,
+                0,
+                &[descriptor_set],
+                &[],
+            );
+            let push_bytes = push_words
+                .iter()
+                .flat_map(|word| word.to_ne_bytes())
+                .collect::<Vec<_>>();
+            gpu.device.cmd_push_constants(
+                gpu.command,
+                kernel.layout,
+                vk::ShaderStageFlags::COMPUTE,
+                0,
+                &push_bytes,
+            );
+            gpu.device.cmd_dispatch(gpu.command, groups, 1, 1);
+        }
     }
     gpu.device.cmd_write_timestamp(
         gpu.command,
@@ -580,7 +592,7 @@ fn assert_output(actual: &[u32], expected: &[u32], label: &str) {
 
 #[test]
 #[ignore = "requires physical Vulkan device and compiled public HMAC shaders"]
-fn order025_shared_hmac_abi_adapter_physical_kat() -> Result<(), Box<dyn std::error::Error>> {
+fn order026_shared_hmac_full_material_physical_kat() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let records = parse_fixture(&root)?;
     let gpu = unsafe { create_gpu()? };
@@ -642,7 +654,7 @@ fn order025_shared_hmac_abi_adapter_physical_kat() -> Result<(), Box<dyn std::er
                 &repeated_expected(&records, count),
                 &format!("flat count={count} wg={wg}"),
             );
-            println!("ORDER025_AB,variant=FLAT,record_path=direct_probe,wg={wg},templates=0,count={count},host_pack_ns={flat_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+            println!("ORDER026_AB,variant=FLAT,record_path=direct_probe,wg={wg},templates=0,count={count},host_pack_ns={flat_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
                 flat_run.gpu_ns, flat_run.submit_wait_ns, flat_run.readback_ns, flat.input_words().len()*4, flat.output_words()*4);
 
             for template_count in TEMPLATE_COUNTS {
@@ -673,7 +685,7 @@ fn order025_shared_hmac_abi_adapter_physical_kat() -> Result<(), Box<dyn std::er
                         shared.push_words(),
                         wg,
                         shared_groups,
-                        Some(&shared),
+                        Some(AdapterJob::Shared(&shared)),
                     )?
                 };
                 let shared_expected = repeated_expected(&records[..template_count], count);
@@ -682,34 +694,34 @@ fn order025_shared_hmac_abi_adapter_physical_kat() -> Result<(), Box<dyn std::er
                     &shared_expected,
                     &format!("shared templates={template_count} count={count} wg={wg}"),
                 );
-                println!("ORDER025_AB,variant=SHARED,record_path=resident_chain_shared_hmac_adapter,wg={wg},templates={template_count},count={count},host_pack_ns={shared_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+                println!("ORDER026_AB,variant=SHARED,record_path=resident_chain_shared_hmac_adapter,wg={wg},templates={template_count},count={count},host_pack_ns={shared_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
                     shared_run.gpu_ns, shared_run.submit_wait_ns, shared_run.readback_ns, shared.input_words().len()*4, shared.output_words()*4);
             }
 
             let prefix_pack_started = Instant::now();
-            let prefix = prefix_input(&records, count);
+            let prefix = prefix_dispatch(&records, count);
             let prefix_pack_ns = prefix_pack_started.elapsed().as_nanos() as u64;
-            let prefix_expected = expected_for_prefix(&records, count);
-            let push = [count as u32];
+            let expected = prefix_expected(&records, count);
+            let prefix_groups = pack(prefix.groups(wg, 1024))?;
             let prefix_run = unsafe {
                 run(
                     &gpu,
                     prefix_kernel,
-                    &prefix,
+                    prefix.input_words(),
                     count * 8,
-                    &push,
+                    prefix.push_words(),
                     wg,
-                    (count as u32 + wg - 1) / wg,
-                    None,
+                    prefix_groups,
+                    Some(AdapterJob::Prefix(&prefix)),
                 )?
             };
             assert_output(
                 &prefix_run.output,
-                &prefix_expected,
+                &expected,
                 &format!("gpu-prefix count={count} wg={wg}"),
             );
-            println!("ORDER025_PREFIX,record_path=direct_probe,wg={wg},count={count},host_pack_ns={prefix_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
-                prefix_run.gpu_ns, prefix_run.submit_wait_ns, prefix_run.readback_ns, prefix.len()*4, prefix_run.output.len()*4);
+            println!("ORDER026_PREFIX,record_path=resident_chain_hmac_prefix_adapter,wg={wg},count={count},host_pack_ns={prefix_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+                prefix_run.gpu_ns, prefix_run.submit_wait_ns, prefix_run.readback_ns, prefix.input_words().len()*4, prefix.output_words()*4);
         }
     }
 
@@ -722,7 +734,7 @@ fn order025_shared_hmac_abi_adapter_physical_kat() -> Result<(), Box<dyn std::er
         .collect::<Vec<_>>();
     let device_name = String::from_utf8_lossy(&device_name_bytes);
     println!(
-        "ORDER025_DEVICE,name={device_name},queue_family={}",
+        "ORDER026_DEVICE,name={device_name},queue_family={}",
         gpu.queue_family
     );
     for (_, kernel, _) in kernels {

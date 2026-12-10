@@ -42,6 +42,48 @@ impl HmacTail {
     }
     pub fn words(&self)->&[u32;32]{&self.words}
 }
+
+/// Public-fixture full-material input for the GPU HMAC prefix candidate.
+/// The fixed layout is key (32 bytes), five complete prefix blocks (320 bytes),
+/// and one padded tail block (64 bytes). No production key or route is implied.
+pub struct HmacPrefixMaterial { words:[u32;104] }
+impl HmacPrefixMaterial {
+    pub fn new(key:&[u8;32],prefix:&[u8],tail:&[u8])->Result<Self,PackError>{
+        if prefix.len()!=320 || tail.len()>55{return Err(PackError::Length);}
+        let (padded,blocks)=pad_tail(tail,384)?;
+        if blocks!=1{return Err(PackError::Length);}
+        let mut words=[0u32;104];
+        for (i,b) in key.chunks_exact(4).enumerate(){words[i]=u32::from_be_bytes([b[0],b[1],b[2],b[3]]);}
+        for (i,b) in prefix.chunks_exact(4).enumerate(){words[8+i]=u32::from_be_bytes([b[0],b[1],b[2],b[3]]);}
+        words[88..104].copy_from_slice(&padded[..16]);
+        Ok(Self{words})
+    }
+    pub fn words(&self)->&[u32;104]{&self.words}
+}
+
+pub struct HmacPrefixDispatch { input:Vec<u32>, output_words:u32, jobs:u32, push:[u32;1] }
+impl HmacPrefixDispatch {
+    pub fn build(material:&[HmacPrefixMaterial],max_jobs:u32,max_input_words:u32)->Result<Self,PackError>{
+        if material.is_empty(){return Err(PackError::Empty);}
+        let jobs=u32::try_from(material.len()).map_err(|_|PackError::Capacity)?;
+        if jobs>max_jobs{return Err(PackError::Capacity);}
+        let len=jobs.checked_mul(104).filter(|&n|n<=max_input_words).ok_or(PackError::Capacity)?;
+        let output_words=jobs.checked_mul(8).ok_or(PackError::Capacity)?;
+        let mut input=Vec::new();input.try_reserve_exact(len as usize).map_err(|_|PackError::Capacity)?;
+        for m in material{input.extend_from_slice(&m.words);}
+        Ok(Self{input,output_words,jobs,push:[jobs]})
+    }
+    pub fn input_words(&self)->&[u32]{&self.input}
+    pub fn output_words(&self)->u32{self.output_words}
+    pub fn push_words(&self)->&[u32;1]{&self.push}
+    pub fn groups(&self,wg:u32,max_groups:u32)->Result<u32,PackError>{
+        if wg!=32&&wg!=64{return Err(PackError::Workgroup);}
+        let groups=self.jobs/wg+u32::from(self.jobs%wg!=0);
+        if groups>max_groups||groups.checked_mul(wg).is_none(){return Err(PackError::Capacity);}
+        Ok(groups)
+    }
+}
+
 pub struct PreparedDispatch {
     input:Vec<u32>, output_words:u32, jobs:u32, push:[u32;4], push_words:usize, blocks:u32,
 }
@@ -103,5 +145,16 @@ mod tests {
         let d=PreparedDispatch::hmac(&[t],1).unwrap();
         assert_eq!(d.push_words(),&[1]);assert_eq!(d.output_words(),8);
         assert!(matches!(HmacTail::new([0;8],[0;8],384,&[0;56]),Err(PackError::Length)));
+    }
+    #[test] fn hmac_prefix_full_material_shape_and_limits() {
+        let m=HmacPrefixMaterial::new(&[0;32],&[0;320],&[0;40]).unwrap();
+        assert_eq!(m.words()[88],0);assert_eq!(m.words()[98],0x80000000);assert_eq!(m.words()[103],3392);
+        let d=HmacPrefixDispatch::build(&[m],1,104).unwrap();
+        assert_eq!(d.input_words().len(),104);assert_eq!(d.push_words(),&[1]);assert_eq!(d.output_words(),8);
+        assert_eq!(d.groups(32,1),Ok(1));
+        assert!(matches!(HmacPrefixMaterial::new(&[0;32],&[0;319],&[0;40]),Err(PackError::Length)));
+        assert!(matches!(HmacPrefixMaterial::new(&[0;32],&[0;320],&[0;56]),Err(PackError::Length)));
+        let m2=HmacPrefixMaterial::new(&[0;32],&[0;320],&[0;40]).unwrap();
+        assert!(matches!(HmacPrefixDispatch::build(&[m2],1,103),Err(PackError::Capacity)));
     }
 }
