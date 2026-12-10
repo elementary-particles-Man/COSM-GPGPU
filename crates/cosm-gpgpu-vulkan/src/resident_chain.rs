@@ -103,3 +103,31 @@ pub unsafe fn record_prepared_sha256(device:&Device,cmd:vk::CommandBuffer,
     device.cmd_dispatch(cmd,groups,1,1);
     Ok(())
 }
+/**
+ * Record a shared-template HMAC kernel using the existing runtime's live resources.
+ *
+ * This is an ABI adapter only. It does not allocate, submit, wait, select a
+ * pipeline, or admit production material. The caller remains responsible for
+ * validating the public/template semantics, descriptor ownership, barriers,
+ * retirement, and full scrub through the existing runtime.
+ * # Safety
+ * Pipeline must implement the shared HMAC shader ABI and `binding.descriptors`
+ * must bind exactly `job.input_words()` and the disjoint output range. The
+ * caller owns the command buffer, pipeline, descriptors, and allocations until
+ * verified completion.
+ */
+pub unsafe fn record_shared_hmac(device:&Device,cmd:vk::CommandBuffer,
+    job:&cosm_gpgpu_core::shared_hmac::SharedHmacDispatch,
+    binding:BoundDispatch,wg:u32,max_groups:u32)->Result<(),RecordError>{
+    let groups=job.groups(wg,max_groups).map_err(|_|RecordError::Capacity)?;
+    if cmd==vk::CommandBuffer::null() || binding.pipeline==vk::Pipeline::null() ||
+      binding.layout==vk::PipelineLayout::null() || binding.descriptors==vk::DescriptorSet::null() ||
+      binding.groups_x!=groups{return Err(RecordError::InvalidBinding);}
+    let mut bytes=[0u8;16];
+    for (i,w) in job.push_words().iter().enumerate(){bytes[i*4..i*4+4].copy_from_slice(&w.to_ne_bytes());}
+    device.cmd_bind_pipeline(cmd,vk::PipelineBindPoint::COMPUTE,binding.pipeline);
+    device.cmd_bind_descriptor_sets(cmd,vk::PipelineBindPoint::COMPUTE,binding.layout,0,&[binding.descriptors],&[]);
+    device.cmd_push_constants(cmd,binding.layout,vk::ShaderStageFlags::COMPUTE,0,&bytes);
+    device.cmd_dispatch(cmd,groups,1,1);
+    Ok(())
+}

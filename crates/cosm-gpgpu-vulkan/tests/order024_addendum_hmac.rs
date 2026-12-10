@@ -7,6 +7,7 @@
 use ash::{vk, Device, Entry, Instance};
 use cosm_gpgpu_core::prepared_sha256::{HmacTail, PackError, PreparedDispatch};
 use cosm_gpgpu_core::shared_hmac::{SharedHmacDispatch, SharedJob};
+use cosm_gpgpu_vulkan::resident_chain::{self, BoundDispatch};
 use std::ffi::CString;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -402,7 +403,9 @@ unsafe fn run(
     input: &[u32],
     output_words: usize,
     push_words: &[u32],
+    wg: u32,
     groups: u32,
+    shared_job: Option<&SharedHmacDispatch>,
 ) -> Result<RunResult, Box<dyn std::error::Error>> {
     let input_bytes = input
         .iter()
@@ -473,28 +476,45 @@ unsafe fn run(
         query_pool,
         0,
     );
-    gpu.device
-        .cmd_bind_pipeline(gpu.command, vk::PipelineBindPoint::COMPUTE, kernel.pipeline);
-    gpu.device.cmd_bind_descriptor_sets(
-        gpu.command,
-        vk::PipelineBindPoint::COMPUTE,
-        kernel.layout,
-        0,
-        &[descriptor_set],
-        &[],
-    );
-    let push_bytes = push_words
-        .iter()
-        .flat_map(|word| word.to_ne_bytes())
-        .collect::<Vec<_>>();
-    gpu.device.cmd_push_constants(
-        gpu.command,
-        kernel.layout,
-        vk::ShaderStageFlags::COMPUTE,
-        0,
-        &push_bytes,
-    );
-    gpu.device.cmd_dispatch(gpu.command, groups, 1, 1);
+    if let Some(shared_job) = shared_job {
+        resident_chain::record_shared_hmac(
+            &gpu.device,
+            gpu.command,
+            shared_job,
+            BoundDispatch {
+                pipeline: kernel.pipeline,
+                layout: kernel.layout,
+                descriptors: descriptor_set,
+                groups_x: groups,
+            },
+            wg,
+            1024,
+        )
+        .map_err(|error| format!("shared HMAC ABI recording failed: {error:?}"))?;
+    } else {
+        gpu.device
+            .cmd_bind_pipeline(gpu.command, vk::PipelineBindPoint::COMPUTE, kernel.pipeline);
+        gpu.device.cmd_bind_descriptor_sets(
+            gpu.command,
+            vk::PipelineBindPoint::COMPUTE,
+            kernel.layout,
+            0,
+            &[descriptor_set],
+            &[],
+        );
+        let push_bytes = push_words
+            .iter()
+            .flat_map(|word| word.to_ne_bytes())
+            .collect::<Vec<_>>();
+        gpu.device.cmd_push_constants(
+            gpu.command,
+            kernel.layout,
+            vk::ShaderStageFlags::COMPUTE,
+            0,
+            &push_bytes,
+        );
+        gpu.device.cmd_dispatch(gpu.command, groups, 1, 1);
+    }
     gpu.device.cmd_write_timestamp(
         gpu.command,
         vk::PipelineStageFlags::BOTTOM_OF_PIPE,
@@ -560,7 +580,7 @@ fn assert_output(actual: &[u32], expected: &[u32], label: &str) {
 
 #[test]
 #[ignore = "requires physical Vulkan device and compiled public HMAC shaders"]
-fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn std::error::Error>> {
+fn order025_shared_hmac_abi_adapter_physical_kat() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let records = parse_fixture(&root)?;
     let gpu = unsafe { create_gpu()? };
@@ -612,7 +632,9 @@ fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn s
                     flat.input_words(),
                     count * 8,
                     flat.push_words(),
+                    wg,
                     flat_groups,
+                    None,
                 )?
             };
             assert_output(
@@ -620,7 +642,7 @@ fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn s
                 &repeated_expected(&records, count),
                 &format!("flat count={count} wg={wg}"),
             );
-            println!("ORDER024_ADDENDUM_AB,variant=FLAT,wg={wg},templates=0,count={count},host_pack_ns={flat_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+            println!("ORDER025_AB,variant=FLAT,record_path=direct_probe,wg={wg},templates=0,count={count},host_pack_ns={flat_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
                 flat_run.gpu_ns, flat_run.submit_wait_ns, flat_run.readback_ns, flat.input_words().len()*4, flat.output_words()*4);
 
             for template_count in TEMPLATE_COUNTS {
@@ -649,7 +671,9 @@ fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn s
                         shared.input_words(),
                         count * 8,
                         shared.push_words(),
+                        wg,
                         shared_groups,
+                        Some(&shared),
                     )?
                 };
                 let shared_expected = repeated_expected(&records[..template_count], count);
@@ -658,7 +682,7 @@ fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn s
                     &shared_expected,
                     &format!("shared templates={template_count} count={count} wg={wg}"),
                 );
-                println!("ORDER024_ADDENDUM_AB,variant=SHARED,wg={wg},templates={template_count},count={count},host_pack_ns={shared_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+                println!("ORDER025_AB,variant=SHARED,record_path=resident_chain_shared_hmac_adapter,wg={wg},templates={template_count},count={count},host_pack_ns={shared_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
                     shared_run.gpu_ns, shared_run.submit_wait_ns, shared_run.readback_ns, shared.input_words().len()*4, shared.output_words()*4);
             }
 
@@ -674,7 +698,9 @@ fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn s
                     &prefix,
                     count * 8,
                     &push,
+                    wg,
                     (count as u32 + wg - 1) / wg,
+                    None,
                 )?
             };
             assert_output(
@@ -682,7 +708,7 @@ fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn s
                 &prefix_expected,
                 &format!("gpu-prefix count={count} wg={wg}"),
             );
-            println!("ORDER024_ADDENDUM_PREFIX,wg={wg},count={count},host_pack_ns={prefix_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
+            println!("ORDER025_PREFIX,record_path=direct_probe,wg={wg},count={count},host_pack_ns={prefix_pack_ns},gpu_ns={},submit_wait_ns={},readback_ns={},input_bytes={},output_bytes={}",
                 prefix_run.gpu_ns, prefix_run.submit_wait_ns, prefix_run.readback_ns, prefix.len()*4, prefix_run.output.len()*4);
         }
     }
@@ -696,7 +722,7 @@ fn order024_addendum_shared_hmac_physical_kat_and_tune() -> Result<(), Box<dyn s
         .collect::<Vec<_>>();
     let device_name = String::from_utf8_lossy(&device_name_bytes);
     println!(
-        "ORDER024_ADDENDUM_DEVICE,name={device_name},queue_family={}",
+        "ORDER025_DEVICE,name={device_name},queue_family={}",
         gpu.queue_family
     );
     for (_, kernel, _) in kernels {
