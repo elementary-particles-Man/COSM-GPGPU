@@ -165,3 +165,6 @@ mod tests {
 pub mod resident_chain;
 
 pub mod prepared_sha256;
+
+// Common CSE API, independent of distribution and runtime.
+pub mod cse_api;
