@@ -111,7 +111,9 @@ pub struct ExecutionReport {
     pub fallback_reason:Option<AccelError>,pub result:Completion
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct ScrubReport {pub bytes:Option<u64>,pub verified:bool}
+pub struct ScrubReport {pub bytes:Option<u64>,pub verified:bool,pub scope:ScrubScope}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ScrubScope { PublicFixtureHostBuffers, BackendAllResources }
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub struct Metrics {pub accepted:u64,pub completed:u64,pub failed:u64,pub cancelled:u64,
     pub collected:u64,pub in_flight:u32,pub quarantined:u32}
@@ -123,6 +125,7 @@ pub struct Metrics {pub accepted:u64,pub completed:u64,pub failed:u64,pub cancel
 /// shared access externally; no Rust layout is an interprocess ABI.
 pub trait CseAccelerator {
     fn capabilities(&self)->Vec<AcceleratorCaps>;
+    fn monotonic_ns(&self)->Result<u64,AccelError>;
     fn open_session(&mut self,request:SessionRequest)->Result<SessionHandle,AccelError>;
     fn prepare_generation(&mut self,session:&SessionHandle,request:GenerationRequest)->Result<GenerationHandle,AccelError>;
     fn submit_batch(&mut self,generation:&GenerationHandle,request:BatchRequest<'_>)->Result<BatchHandle,AccelError>;
@@ -135,4 +138,33 @@ pub trait CseAccelerator {
     fn retire_generation(&mut self,generation:&GenerationHandle)->Result<ScrubReport,AccelError>;
     fn close_session(&mut self,session:&SessionHandle)->Result<ScrubReport,AccelError>;
     fn metrics(&self)->Metrics;
+}
+
+// Issuer is deliberately not an authorization mechanism. A trusted backend or
+// OS registry assigns an instance identity unique among all live/stale handles.
+// External backends need construction/access without exposing Rust layout.
+pub struct HandleIssuer { owner:u64,next:u64 }
+impl HandleIssuer {
+    pub fn new(instance_id:u64)->Result<Self,AccelError>{
+        if instance_id==0{return Err(AccelError::InvalidHandle)}
+        Ok(Self{owner:instance_id,next:1})
+    }
+    fn issue(&mut self)->Result<u64,AccelError>{
+        let id=self.next;self.next=self.next.checked_add(1).ok_or(AccelError::Capacity)?;Ok(id)
+    }
+    pub fn session(&mut self)->Result<SessionHandle,AccelError>{
+        let id=self.issue()?;Ok(SessionHandle{owner:self.owner,id})
+    }
+    pub fn generation(&mut self)->Result<GenerationHandle,AccelError>{
+        let id=self.issue()?;Ok(GenerationHandle{owner:self.owner,id})
+    }
+    pub fn batch(&mut self)->Result<BatchHandle,AccelError>{
+        let id=self.issue()?;Ok(BatchHandle{owner:self.owner,id})
+    }
+    fn check(&self,owner:u64,id:u64)->Result<u64,AccelError>{
+        if self.owner!=owner||id==0||id>=self.next{Err(AccelError::InvalidHandle)}else{Ok(id)}
+    }
+    pub fn session_id(&self,h:&SessionHandle)->Result<u64,AccelError>{self.check(h.owner,h.id)}
+    pub fn generation_id(&self,h:&GenerationHandle)->Result<u64,AccelError>{self.check(h.owner,h.id)}
+    pub fn batch_id(&self,h:&BatchHandle)->Result<u64,AccelError>{self.check(h.owner,h.id)}
 }
