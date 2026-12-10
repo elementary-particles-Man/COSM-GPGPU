@@ -32,7 +32,7 @@ pub enum AccelError {
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Layer { pub layer_index:u8,pub wire_id:u8,pub canonical_id:u8 }
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+#[derive(Clone,Copy,PartialEq,Eq)]
 pub struct UnitMetadata {
     pub context:[u8;256], pub layers:[Layer;8],
     // Opaque slot number interpreted ONLY by the authority of this generation.
@@ -77,7 +77,7 @@ pub struct AcceleratorCaps {
 pub struct SessionRequest {pub api_version:u32,pub protection:Protection,pub policy:Policy}
 #[derive(Clone,Copy,Debug)]
 pub struct GenerationRequest {pub authority_generation:u64}
-#[derive(Clone,Copy,Debug)]
+#[derive(Clone,Copy)]
 pub struct BatchRequest<'a> {
     pub api_version:u32,pub request_id:u64,pub kind:UnitKind,pub direction:Direction,
     pub units:&'a [UnitMetadata],pub input:&'a [u8],

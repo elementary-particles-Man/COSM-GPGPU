@@ -20,3 +20,36 @@ P0 requires actual private ReferenceEngine adapter and differential tests for bo
 `cse_fixture_reference::FixtureReference<O>` provides a bounded persistent std worker, owned request data, session/generation/batch tracking, explicit reference-only execution, cancellation, deadline checks, collect, retirement and metrics. `FixtureOracle` supplies actual validation and execution; it is invoked in the worker only for public/synthetic inputs. No production authority, no keys, no Vulkan, no mock cipher. The adapter reports Unverified until independently validated. It is NOT the Mail protected executor. Its scrub reports are limited to initialized public fixture buffers and explicitly unverified for protected resource disposal; no claim of verified GPU or secret scrub. Callback must not own hidden generation resources or hang indefinitely. Private production adapter must implement stronger lifecycle, admission, panic/timeout containment and secret storage in the actual boundary.
 Session/generation close is explicit child-first: Busy retains handles until dependent batches are completed/retired. Wait timeout returns observed status, not success. Deadline checked at submission/worker start/end; in-flight work may continue. Report available after terminal execution. Reference fixture request IDs unique among retained jobs; caller should assign monotonically unique IDs. Memory cap accounts input+output logical payload, not metadata or allocator overhead; max_units/max_batches separately bound metadata. Full resource cap and measured device capacity required for P1. The worker serializes reference requests; GPU/ASM parallel work is independent and not scope-reduced.
 `HandleIssuer` enables external backend implementations; instance namespace must be unique and never recycled while stale handles may exist. It does not authorize a request. Backend must validate owner, live typed slot, authenticated owner, policy, generation and material at every boundary. 
+
+## Private adapter usage sample (not linked or run in this public branch)
+```rust
+use cosm_gpgpu_core::cse_api::*;
+use cosm_gpgpu_core::cse_fixture_reference::{FixtureReference,FixtureOracle,FixtureLimits};
+// MailFixtureOracle: implemented privately against the pinned Mail reference.
+// It validates exact Context, all layer tuples and material slot binding, then
+// invokes encrypt_1280/decrypt_1280 or encrypt_4096/decrypt_4096 with fixture keys.
+fn fixture_example<O:FixtureOracle>(oracle:O, units:&[UnitMetadata], input:&[u8],
+    output:&mut[u8], kind:UnitKind, limits:FixtureLimits)->Result<ExecutionReport,AccelError>{
+    let mut a=FixtureReference::new(oracle,limits)?;
+    let s=a.open_session(SessionRequest{api_version:API_VERSION,
+        protection:Protection::PublicFixture,policy:Policy::ReferenceOnly})?;
+    let g=a.prepare_generation(&s,GenerationRequest{authority_generation:1})?;
+    let b=a.submit_batch(&g,BatchRequest{api_version:API_VERSION,request_id:1,
+        kind,direction:Direction::Encrypt,units,input,deadline_ns:None})?;
+    loop{
+        match a.wait(&b,1_000_000_000)?{
+            BatchStatus::Completed=>break,
+            BatchStatus::Queued|BatchStatus::Running=>continue,
+            BatchStatus::Failed(e)=>return Err(e),
+            BatchStatus::Cancelled=>return Err(AccelError::Cancelled),
+            _=>return Err(AccelError::BackendFailure)
+        }
+    }
+    let report=a.collect(&b,output)?;
+    a.retire_batch(&b)?;a.retire_generation(&g)?;a.close_session(&s)?;
+    Ok(report)
+}
+```
+Use one or multiple metadata entries and exactly kind.bytes()*units.len() bytes; preserve the Mail-owned LBA/effective-key binding in the private material slot. The sample owns its fixture worker; a long-lived application reuses session and generation rather than constructing a worker per request.
+## Validation state
+ADMIN added transport tests (both sizes/directions, mixed full layer tuples, caller-buffer ownership, multiple outstanding jobs, reverse collection order, stale handles, queue pressure, cancel-in-flight). These are deliberately NOT CSE cryptographic tests. Rust compiler and physical GPU are unavailable to ADMIN, so tests are unexecuted. Private adapter and real reference parity are outstanding; do not label P0 complete. Current implementation supports only CPU Reference fixture execution, capabilities evidence Unverified; no claim of any verified algorithm or physical GPU in this API. P1 and all previous physical results remain independent. Next: compile std/no_std, execute transport tests, add local private Mail fixture adapter, validate exact 1280/4096 reference parity, integrate existing resident pipeline with authenticated admission and measured per-device capabilities. 
