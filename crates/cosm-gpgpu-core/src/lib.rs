@@ -171,3 +171,6 @@ pub mod cse_api;
 
 #[cfg(feature = "std")]
 pub mod cse_fixture_reference;
+
+// Independent public-fixture shared HMAC packing candidate.
+pub mod shared_hmac;
