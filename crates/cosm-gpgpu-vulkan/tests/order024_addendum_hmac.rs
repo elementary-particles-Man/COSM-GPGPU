@@ -37,8 +37,10 @@ struct Gpu {
     queue_family: u32,
     device: Device,
     queue: vk::Queue,
+    queue_alt: Option<vk::Queue>,
     command_pool: vk::CommandPool,
     command: vk::CommandBuffer,
+    command_alt: Option<vk::CommandBuffer>,
     timestamp_period: f32,
 }
 
@@ -53,6 +55,18 @@ struct RunResult {
     gpu_ns: u64,
     submit_wait_ns: u64,
     readback_ns: u64,
+}
+
+struct AsyncSplitSubmission {
+    payload_buffer: vk::Buffer,
+    payload_memory: vk::DeviceMemory,
+    output_buffer: vk::Buffer,
+    output_memory: vk::DeviceMemory,
+    descriptor_pool: vk::DescriptorPool,
+    query_pool: vk::QueryPool,
+    fence: vk::Fence,
+    output_words: usize,
+    submitted_at: Instant,
 }
 
 enum AdapterJob<'a> {
@@ -246,6 +260,15 @@ unsafe fn create_buffer(
 }
 
 unsafe fn create_gpu() -> Result<Gpu, Box<dyn std::error::Error>> {
+    create_gpu_with_queue_count(1)
+}
+
+unsafe fn create_gpu_with_queue_count(
+    min_queue_count: u32,
+) -> Result<Gpu, Box<dyn std::error::Error>> {
+    if min_queue_count == 0 {
+        return Err("queue count must be non-zero".into());
+    }
     let entry = Entry::load().map_err(|error| format!("Vulkan loader: {error}"))?;
     let app_name = CString::new("cosm-order024-addendum-hmac")?;
     let engine_name = CString::new("cosm-gpgpu")?;
@@ -269,7 +292,10 @@ unsafe fn create_gpu() -> Result<Gpu, Box<dyn std::error::Error>> {
                 .get_physical_device_queue_family_properties(device)
                 .iter()
                 .enumerate()
-                .find(|(_, properties)| properties.queue_flags.contains(vk::QueueFlags::COMPUTE))
+                .find(|(_, properties)| {
+                    properties.queue_count >= min_queue_count
+                        && properties.queue_flags.contains(vk::QueueFlags::COMPUTE)
+                })
                 .map(|(index, _)| (device, index as u32))
         })
         .or_else(|| {
@@ -283,7 +309,8 @@ unsafe fn create_gpu() -> Result<Gpu, Box<dyn std::error::Error>> {
                         .iter()
                         .enumerate()
                         .find(|(_, properties)| {
-                            properties.queue_flags.contains(vk::QueueFlags::COMPUTE)
+                            properties.queue_count >= min_queue_count
+                                && properties.queue_flags.contains(vk::QueueFlags::COMPUTE)
                         })
                         .map(|(index, _)| (device, index as u32))
                 })
@@ -293,7 +320,7 @@ unsafe fn create_gpu() -> Result<Gpu, Box<dyn std::error::Error>> {
     if queue_properties[physical.1 as usize].timestamp_valid_bits == 0 {
         return Err("selected queue has no timestamp support".into());
     }
-    let priorities = [1.0f32];
+    let priorities = vec![1.0f32; min_queue_count as usize];
     let queue_info = [vk::DeviceQueueCreateInfo::builder()
         .queue_family_index(physical.1)
         .queue_priorities(&priorities)
@@ -304,18 +331,21 @@ unsafe fn create_gpu() -> Result<Gpu, Box<dyn std::error::Error>> {
         None,
     )?;
     let queue = device.get_device_queue(physical.1, 0);
+    let queue_alt = (min_queue_count >= 2).then(|| device.get_device_queue(physical.1, 1));
     let command_pool = device.create_command_pool(
         &vk::CommandPoolCreateInfo::builder()
             .queue_family_index(physical.1)
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
         None,
     )?;
-    let command = device.allocate_command_buffers(
+    let command_buffers = device.allocate_command_buffers(
         &vk::CommandBufferAllocateInfo::builder()
             .command_pool(command_pool)
             .level(vk::CommandBufferLevel::PRIMARY)
-            .command_buffer_count(1),
-    )?[0];
+            .command_buffer_count(min_queue_count),
+    )?;
+    let command = command_buffers[0];
+    let command_alt = command_buffers.get(1).copied();
     let properties = instance.get_physical_device_properties(physical.0);
     Ok(Gpu {
         _entry: entry,
@@ -324,8 +354,10 @@ unsafe fn create_gpu() -> Result<Gpu, Box<dyn std::error::Error>> {
         queue_family: physical.1,
         device,
         queue,
+        queue_alt,
         command_pool,
         command,
+        command_alt,
         timestamp_period: properties.limits.timestamp_period,
     })
 }
@@ -769,6 +801,185 @@ unsafe fn run_split(
     })
 }
 
+/// Submit one split payload against a caller-owned immutable material buffer.
+/// This is a fixture-only async probe: the material buffer stays resident while
+/// the payload and output allocations are owned by the returned submission.
+unsafe fn submit_split_shared_template(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    template_buffer: vk::Buffer,
+    template_bytes: usize,
+    job: &SharedHmacSplitDispatch,
+    output_words: usize,
+    wg: u32,
+    groups: u32,
+    queue: vk::Queue,
+    command: vk::CommandBuffer,
+) -> Result<AsyncSplitSubmission, Box<dyn std::error::Error>> {
+    if queue == vk::Queue::null() || command == vk::CommandBuffer::null() {
+        return Err("async split queue or command buffer is null".into());
+    }
+    let payload_bytes = job
+        .payload_words()
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let output_bytes = vec![0u8; output_words * 4];
+    let (payload_buffer, payload_memory) = create_buffer(gpu, &payload_bytes)?;
+    let (output_buffer, output_memory) = create_buffer(gpu, &output_bytes)?;
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(3)
+        .build()];
+    let descriptor_pool = gpu.device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(1)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let descriptor_set = gpu.device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&[kernel.descriptor_layout]),
+    )?[0];
+    let template_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(template_buffer)
+        .offset(0)
+        .range(template_bytes as u64)
+        .build()];
+    let payload_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(payload_buffer)
+        .offset(0)
+        .range(payload_bytes.len() as u64)
+        .build()];
+    let output_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(output_buffer)
+        .offset(0)
+        .range(output_bytes.len() as u64)
+        .build()];
+    let writes = [
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&template_info)
+            .build(),
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(1)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&payload_info)
+            .build(),
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(2)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&output_info)
+            .build(),
+    ];
+    gpu.device.update_descriptor_sets(&writes, &[]);
+    let query_pool = gpu.device.create_query_pool(
+        &vk::QueryPoolCreateInfo::builder()
+            .query_type(vk::QueryType::TIMESTAMP)
+            .query_count(2),
+        None,
+    )?;
+    let fence = gpu
+        .device
+        .create_fence(&vk::FenceCreateInfo::default(), None)?;
+    gpu.device
+        .reset_command_buffer(command, vk::CommandBufferResetFlags::empty())?;
+    gpu.device
+        .begin_command_buffer(command, &vk::CommandBufferBeginInfo::builder())?;
+    gpu.device.cmd_reset_query_pool(command, query_pool, 0, 2);
+    gpu.device
+        .cmd_write_timestamp(command, vk::PipelineStageFlags::TOP_OF_PIPE, query_pool, 0);
+    resident_chain::record_shared_hmac_split(
+        &gpu.device,
+        command,
+        job,
+        BoundDispatch {
+            pipeline: kernel.pipeline,
+            layout: kernel.layout,
+            descriptors: descriptor_set,
+            groups_x: groups,
+        },
+        wg,
+        1024,
+    )
+    .map_err(|error| format!("async split recording failed: {error:?}"))?;
+    gpu.device.cmd_write_timestamp(
+        command,
+        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+        query_pool,
+        1,
+    );
+    gpu.device.end_command_buffer(command)?;
+    let submitted_at = Instant::now();
+    gpu.device.queue_submit(
+        queue,
+        &[vk::SubmitInfo::builder()
+            .command_buffers(&[command])
+            .build()],
+        fence,
+    )?;
+    Ok(AsyncSplitSubmission {
+        payload_buffer,
+        payload_memory,
+        output_buffer,
+        output_memory,
+        descriptor_pool,
+        query_pool,
+        fence,
+        output_words,
+        submitted_at,
+    })
+}
+
+unsafe fn collect_split_shared_template(
+    gpu: &Gpu,
+    submission: AsyncSplitSubmission,
+) -> Result<RunResult, Box<dyn std::error::Error>> {
+    gpu.device
+        .wait_for_fences(&[submission.fence], true, u64::MAX)?;
+    let mut timestamps = [0u64; 2];
+    gpu.device.get_query_pool_results(
+        submission.query_pool,
+        0,
+        2,
+        &mut timestamps,
+        vk::QueryResultFlags::TYPE_64,
+    )?;
+    let gpu_ns =
+        (((timestamps[1] - timestamps[0]) as f64) * f64::from(gpu.timestamp_period)) as u64;
+    let read_started = Instant::now();
+    let output_bytes = (submission.output_words * 4) as u64;
+    let mapped = gpu.device.map_memory(
+        submission.output_memory,
+        0,
+        output_bytes,
+        vk::MemoryMapFlags::empty(),
+    )?;
+    let output = std::slice::from_raw_parts(mapped.cast::<u32>(), submission.output_words).to_vec();
+    gpu.device.unmap_memory(submission.output_memory);
+    let readback_ns = read_started.elapsed().as_nanos() as u64;
+    let submit_wait_ns = submission.submitted_at.elapsed().as_nanos() as u64;
+    gpu.device.destroy_fence(submission.fence, None);
+    gpu.device.destroy_query_pool(submission.query_pool, None);
+    gpu.device
+        .destroy_descriptor_pool(submission.descriptor_pool, None);
+    gpu.device.destroy_buffer(submission.payload_buffer, None);
+    gpu.device.free_memory(submission.payload_memory, None);
+    gpu.device.destroy_buffer(submission.output_buffer, None);
+    gpu.device.free_memory(submission.output_memory, None);
+    Ok(RunResult {
+        output,
+        gpu_ns,
+        submit_wait_ns,
+        readback_ns,
+    })
+}
+
 unsafe fn shutdown(gpu: Gpu) {
     let _ = gpu.device.device_wait_idle();
     gpu.device.destroy_command_pool(gpu.command_pool, None);
@@ -1035,5 +1246,214 @@ fn order027_split_material_payload_physical_kat() -> Result<(), Box<dyn std::err
         unsafe { destroy_kernel(&gpu, kernel) };
     }
     unsafe { shutdown(gpu) };
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a physical Vulkan device with two compute queues and compiled split HMAC shader"]
+fn order028_material_payload_async_overlap_physical_kat() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let records = parse_fixture(&root)?;
+    let gpu = unsafe { create_gpu_with_queue_count(2)? };
+    let queue_alt = gpu
+        .queue_alt
+        .ok_or("selected device did not expose an alternate compute queue")?;
+    let command_alt = gpu
+        .command_alt
+        .ok_or("selected device did not expose an alternate command buffer")?;
+    let mut kernels = Vec::new();
+    for wg in [32u32, 64] {
+        kernels.push((wg, unsafe {
+            create_kernel(&gpu, &shader_path(&root, "split", wg), 16, 3)?
+        }));
+    }
+    let templates = repeated_tails(&records, 8);
+    let count = 512usize;
+    let jobs_a = (0..count)
+        .map(|index| SharedJob {
+            template: (index % templates.len()) as u32,
+            tail: &templates[index % templates.len()],
+        })
+        .collect::<Vec<_>>();
+    let jobs_b = (0..count)
+        .map(|index| {
+            let template_index = (index + 1) % templates.len();
+            SharedJob {
+                template: template_index as u32,
+                tail: &templates[template_index],
+            }
+        })
+        .collect::<Vec<_>>();
+    let material_a = pack(SharedHmacSplitDispatch::build(
+        &templates,
+        &jobs_a,
+        PATCH_FIRST,
+        PATCH_COUNT,
+        count as u32,
+        1_000_000,
+        1_000_000,
+    ))?;
+    let material_b = pack(SharedHmacSplitDispatch::build(
+        &templates,
+        &jobs_b,
+        PATCH_FIRST,
+        PATCH_COUNT,
+        count as u32,
+        1_000_000,
+        1_000_000,
+    ))?;
+    assert_eq!(material_a.template_words(), material_b.template_words());
+    let template_bytes = material_a
+        .template_words()
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let (template_buffer, template_memory) = unsafe { create_buffer(&gpu, &template_bytes)? };
+    let expected_a = (0..count)
+        .flat_map(|index| records[index % records.len()].expected)
+        .collect::<Vec<_>>();
+    let expected_b = (0..count)
+        .flat_map(|index| records[(index + 1) % records.len()].expected)
+        .collect::<Vec<_>>();
+    let output_words = count * 8;
+
+    for wg in [32u32, 64] {
+        let kernel = &kernels
+            .iter()
+            .find(|(size, _)| *size == wg)
+            .ok_or("missing async split workgroup pipeline")?
+            .1;
+        let groups = pack(material_a.groups(wg, 1024))?;
+        let warm = unsafe {
+            submit_split_shared_template(
+                &gpu,
+                &kernel,
+                template_buffer,
+                template_bytes.len(),
+                &material_a,
+                output_words,
+                wg,
+                groups,
+                gpu.queue,
+                gpu.command,
+            )?
+        };
+        let warm_result = unsafe { collect_split_shared_template(&gpu, warm)? };
+        assert_output(
+            &warm_result.output,
+            &expected_a,
+            &format!("async warmup wg={wg}"),
+        );
+
+        for repeat in 0..3u32 {
+            let serial_started = Instant::now();
+            let serial_a = unsafe {
+                submit_split_shared_template(
+                    &gpu,
+                    &kernel,
+                    template_buffer,
+                    template_bytes.len(),
+                    &material_a,
+                    output_words,
+                    wg,
+                    groups,
+                    gpu.queue,
+                    gpu.command,
+                )?
+            };
+            let serial_a_result = unsafe { collect_split_shared_template(&gpu, serial_a)? };
+            let serial_b = unsafe {
+                submit_split_shared_template(
+                    &gpu,
+                    &kernel,
+                    template_buffer,
+                    template_bytes.len(),
+                    &material_b,
+                    output_words,
+                    wg,
+                    groups,
+                    gpu.queue,
+                    gpu.command,
+                )?
+            };
+            let serial_b_result = unsafe { collect_split_shared_template(&gpu, serial_b)? };
+            let serial_wall_ns = serial_started.elapsed().as_nanos() as u64;
+            assert_output(
+                &serial_a_result.output,
+                &expected_a,
+                &format!("async serial A wg={wg} repeat={repeat}"),
+            );
+            assert_output(
+                &serial_b_result.output,
+                &expected_b,
+                &format!("async serial B wg={wg} repeat={repeat}"),
+            );
+
+            let overlap_started = Instant::now();
+            let overlap_a = unsafe {
+                submit_split_shared_template(
+                    &gpu,
+                    &kernel,
+                    template_buffer,
+                    template_bytes.len(),
+                    &material_a,
+                    output_words,
+                    wg,
+                    groups,
+                    gpu.queue,
+                    gpu.command,
+                )?
+            };
+            let overlap_b = unsafe {
+                submit_split_shared_template(
+                    &gpu,
+                    &kernel,
+                    template_buffer,
+                    template_bytes.len(),
+                    &material_b,
+                    output_words,
+                    wg,
+                    groups,
+                    queue_alt,
+                    command_alt,
+                )?
+            };
+            let overlap_a_result = unsafe { collect_split_shared_template(&gpu, overlap_a)? };
+            let overlap_b_result = unsafe { collect_split_shared_template(&gpu, overlap_b)? };
+            let overlap_wall_ns = overlap_started.elapsed().as_nanos() as u64;
+            assert_output(
+                &overlap_a_result.output,
+                &expected_a,
+                &format!("async overlap A wg={wg} repeat={repeat}"),
+            );
+            assert_output(
+                &overlap_b_result.output,
+                &expected_b,
+                &format!("async overlap B wg={wg} repeat={repeat}"),
+            );
+            let serial_gpu_sum_ns = serial_a_result.gpu_ns + serial_b_result.gpu_ns;
+            let overlap_gpu_max_ns = overlap_a_result.gpu_ns.max(overlap_b_result.gpu_ns);
+            let speedup_milli = overlap_wall_ns
+                .checked_mul(1_000)
+                .and_then(|value| value.checked_div(serial_wall_ns.max(1)))
+                .unwrap_or(0);
+            println!("ORDER028_ASYNC_AB,wg={wg},repeat={repeat},record_path=resident_shared_material_two_payload_queues,queue_family={},serial_wall_ns={serial_wall_ns},overlap_wall_ns={overlap_wall_ns},serial_gpu_sum_ns={serial_gpu_sum_ns},overlap_gpu_max_ns={overlap_gpu_max_ns},overlap_over_serial_milli={speedup_milli},template_bytes={},payload_a_bytes={},payload_b_bytes={},output_bytes={}",
+                gpu.queue_family,
+                template_bytes.len(),
+                material_a.payload_words().len() * 4,
+                material_b.payload_words().len() * 4,
+                output_words * 4);
+        }
+    }
+
+    unsafe {
+        for (_, kernel) in kernels {
+            destroy_kernel(&gpu, kernel);
+        }
+        gpu.device.destroy_buffer(template_buffer, None);
+        gpu.device.free_memory(template_memory, None);
+        shutdown(gpu);
+    }
     Ok(())
 }
