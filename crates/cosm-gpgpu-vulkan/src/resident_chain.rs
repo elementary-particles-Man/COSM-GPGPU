@@ -2,7 +2,8 @@
 //! Not an independent Vulkan allocator, not a submission or completion API.
 //! Public fixtures only until the existing protected-execution policy permits more.
 use ash::{vk, Device};
-use cosm_gpgpu_core::resident_chain::{Bucket, ResidentPlan};
+use cosm_gpgpu_core::genuine_resident::LegacyLayerLayout;
+use cosm_gpgpu_core::resident_chain::{Bucket, ResidentPlan, LAYERS};
 
 #[derive(Clone, Copy)]
 pub struct BoundDispatch {
@@ -12,8 +13,30 @@ pub struct BoundDispatch {
     /// The specialized kernel's actual workgroup count; never guessed from payload bytes.
     pub groups_x: u32,
 }
+#[derive(Clone, Copy)]
+pub struct LegacyPayloadCopy {
+    pub source_offset_bytes: vk::DeviceSize,
+    pub destination_offset_bytes: vk::DeviceSize,
+    pub bytes: vk::DeviceSize,
+}
+
+pub struct LegacyBoundDispatch<'a> {
+    pub pipeline: vk::Pipeline,
+    pub layout: vk::PipelineLayout,
+    pub descriptors: vk::DescriptorSet,
+    pub groups_x: u32,
+    /// The storage buffer bound by the legacy shader. Its header and material
+    /// were uploaded before recording; the payload is overwritten in place.
+    pub buffer: vk::Buffer,
+    pub payload_offset_bytes: vk::DeviceSize,
+    /// For stages after the first, copy the previous stage's payload into this
+    /// buffer before dispatch. The copy is device-local and never host-visible.
+    pub copy_source: Option<vk::Buffer>,
+    pub copy_bytes: vk::DeviceSize,
+    pub copy_regions: &'a [LegacyPayloadCopy],
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecordError { Unavailable, InvalidBinding, Capacity }
+pub enum RecordError { Unavailable, InvalidBinding, Capacity, Unsupported }
 /// Resolve ALL pipelines before any command is emitted. A missing kernel cannot
 /// produce a partially recorded chain or be silently replaced by CPU execution.
 pub fn prepare<F>(plan: &ResidentPlan, max_groups_x: u32, mut bind: F) -> Result<Vec<Vec<BoundDispatch>>, RecordError>
@@ -77,6 +100,143 @@ pub unsafe fn record(device: &Device, cmd: vk::CommandBuffer, plan: &ResidentPla
             device.cmd_bind_descriptor_sets(cmd,vk::PipelineBindPoint::COMPUTE,d.layout,0,&[d.descriptors],&[]);
             device.cmd_push_constants(cmd,d.layout,vk::ShaderStageFlags::COMPUTE,0,&bytes);
             device.cmd_dispatch(cmd,d.groups_x,1,1);
+        }
+    }
+    Ok(total)
+}
+
+/// Record the existing one-storage-buffer CSE layer ABI without changing its
+/// shader body. All bindings must be resolved before recording; a missing or
+/// incompatible layer rejects the complete chain. Intermediate payload copies
+/// stay device-local and are never routed through host memory.
+///
+/// # Safety
+/// The caller owns the Vulkan objects until completion and has validated the
+/// descriptor contents, generation, material lifetime, queue ownership,
+/// readback and scrub contract. Each buffer contains the four-word legacy
+/// header, its complete material rows and the payload at `payload_offset_bytes`.
+pub unsafe fn record_legacy_with_timestamps(
+    device: &Device,
+    cmd: vk::CommandBuffer,
+    plan: &ResidentPlan,
+    bindings: &[Vec<LegacyBoundDispatch>],
+    layouts: &[LegacyLayerLayout; LAYERS],
+    query_pool: Option<(vk::QueryPool, u32)>,
+) -> Result<u32, RecordError> {
+    if cmd == vk::CommandBuffer::null()
+        || bindings.len() != plan.stages().len()
+        || plan.stages().len() != LAYERS
+    {
+        return Err(RecordError::InvalidBinding);
+    }
+    if query_pool.is_some_and(|(pool, _)| pool == vk::QueryPool::null()) {
+        return Err(RecordError::InvalidBinding);
+    }
+    let mut total = 0u32;
+    for (step, (stage, row)) in plan.stages().iter().zip(bindings).enumerate() {
+        if row.len() != stage.buckets.len() || row.is_empty() {
+            return Err(RecordError::Unsupported);
+        }
+        let layout = layouts
+            .get(stage.layer_index as usize)
+            .ok_or(RecordError::InvalidBinding)?;
+        for (bucket, binding) in stage.buckets.iter().zip(row) {
+            if bucket.canonical_id != layout.canonical_id
+                || binding.pipeline == vk::Pipeline::null()
+                || binding.layout == vk::PipelineLayout::null()
+                || binding.descriptors == vk::DescriptorSet::null()
+                || binding.buffer == vk::Buffer::null()
+                || binding.groups_x == 0
+                || (step == 0 && (binding.copy_source.is_some() || binding.copy_bytes != 0))
+                || (step != 0
+                    && binding.copy_bytes
+                        != u64::from(bucket.count) * u64::from(plan.kind().bytes()))
+            {
+                return Err(RecordError::InvalidBinding);
+            }
+            total = total.checked_add(1).ok_or(RecordError::Capacity)?;
+        }
+    }
+
+    for (step, (stage, row)) in plan.stages().iter().zip(bindings).enumerate() {
+        if let Some((pool, first)) = query_pool {
+            let start = first
+                .checked_add((step as u32).checked_mul(2).ok_or(RecordError::Capacity)?)
+                .ok_or(RecordError::Capacity)?;
+            device.cmd_write_timestamp(cmd, vk::PipelineStageFlags::TOP_OF_PIPE, pool, start);
+        }
+        if step != 0 {
+            let barrier = vk::MemoryBarrier::builder()
+                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                .dst_access_mask(vk::AccessFlags::TRANSFER_READ)
+                .build();
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[barrier],
+                &[],
+                &[],
+            );
+        }
+        for (_bucket, binding) in stage.buckets.iter().zip(row) {
+            if let Some(source) = binding.copy_source {
+                if source == vk::Buffer::null()
+                    || binding.copy_regions.is_empty()
+                    || binding
+                        .copy_regions
+                        .iter()
+                        .map(|region| region.bytes)
+                        .try_fold(0u64, u64::checked_add)
+                        != Some(binding.copy_bytes)
+                {
+                    return Err(RecordError::InvalidBinding);
+                }
+                for region in binding.copy_regions {
+                    let region = vk::BufferCopy::builder()
+                        .src_offset(region.source_offset_bytes)
+                        .dst_offset(region.destination_offset_bytes)
+                        .size(region.bytes)
+                        .build();
+                    device.cmd_copy_buffer(cmd, source, binding.buffer, &[region]);
+                }
+                let barrier = vk::BufferMemoryBarrier::builder()
+                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE)
+                    .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                    .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                    .buffer(binding.buffer)
+                    .offset(0)
+                    .size(vk::WHOLE_SIZE)
+                    .build();
+                device.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::DependencyFlags::empty(),
+                    &[],
+                    &[barrier],
+                    &[],
+                );
+            }
+            device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, binding.pipeline);
+            device.cmd_bind_descriptor_sets(
+                cmd,
+                vk::PipelineBindPoint::COMPUTE,
+                binding.layout,
+                0,
+                &[binding.descriptors],
+                &[],
+            );
+            device.cmd_dispatch(cmd, binding.groups_x, 1, 1);
+        }
+        if let Some((pool, first)) = query_pool {
+            let end = first
+                .checked_add((step as u32).checked_mul(2).ok_or(RecordError::Capacity)?)
+                .and_then(|value| value.checked_add(1))
+                .ok_or(RecordError::Capacity)?;
+            device.cmd_write_timestamp(cmd, vk::PipelineStageFlags::BOTTOM_OF_PIPE, pool, end);
         }
     }
     Ok(total)

@@ -164,6 +164,10 @@ mod tests {
 // Public-fixture resident scheduling candidate.
 pub mod resident_chain;
 
+// Validated adapter for the existing one-storage-buffer CSE layer ABI.
+// It retains full authority metadata and exposes only a scheduling projection.
+pub mod genuine_resident;
+
 pub mod prepared_sha256;
 
 // Common CSE API, independent of distribution and runtime.
