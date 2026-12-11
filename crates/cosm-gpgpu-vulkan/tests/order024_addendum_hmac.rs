@@ -69,6 +69,24 @@ struct AsyncSplitSubmission {
     submitted_at: Instant,
 }
 
+struct ResidentBatchSlot {
+    payload_buffer: vk::Buffer,
+    payload_memory: vk::DeviceMemory,
+    output_buffer: vk::Buffer,
+    output_memory: vk::DeviceMemory,
+    descriptor_pool: vk::DescriptorPool,
+    descriptor_set: vk::DescriptorSet,
+    query_pool: vk::QueryPool,
+    fence: vk::Fence,
+    command: vk::CommandBuffer,
+    output_words: usize,
+}
+
+struct ResidentBatchResult {
+    output: Vec<u32>,
+    gpu_ns: u64,
+}
+
 enum AdapterJob<'a> {
     Shared(&'a SharedHmacDispatch),
     Prefix(&'a HmacPrefixDispatch),
@@ -980,6 +998,191 @@ unsafe fn collect_split_shared_template(
     })
 }
 
+unsafe fn create_resident_batch_slot(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    template_buffer: vk::Buffer,
+    template_bytes: usize,
+    job: &SharedHmacSplitDispatch,
+    output_words: usize,
+    command: vk::CommandBuffer,
+) -> Result<ResidentBatchSlot, Box<dyn std::error::Error>> {
+    let payload_bytes = job
+        .payload_words()
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let output_bytes = vec![0u8; output_words * 4];
+    let (payload_buffer, payload_memory) = create_buffer(gpu, &payload_bytes)?;
+    let (output_buffer, output_memory) = create_buffer(gpu, &output_bytes)?;
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(3)
+        .build()];
+    let descriptor_pool = gpu.device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(1)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let descriptor_set = gpu.device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&[kernel.descriptor_layout]),
+    )?[0];
+    let template_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(template_buffer)
+        .offset(0)
+        .range(template_bytes as u64)
+        .build()];
+    let payload_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(payload_buffer)
+        .offset(0)
+        .range(payload_bytes.len() as u64)
+        .build()];
+    let output_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(output_buffer)
+        .offset(0)
+        .range(output_bytes.len() as u64)
+        .build()];
+    let writes = [
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&template_info)
+            .build(),
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(1)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&payload_info)
+            .build(),
+        vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(2)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&output_info)
+            .build(),
+    ];
+    gpu.device.update_descriptor_sets(&writes, &[]);
+    let query_pool = gpu.device.create_query_pool(
+        &vk::QueryPoolCreateInfo::builder()
+            .query_type(vk::QueryType::TIMESTAMP)
+            .query_count(2),
+        None,
+    )?;
+    let fence = gpu
+        .device
+        .create_fence(&vk::FenceCreateInfo::default(), None)?;
+    Ok(ResidentBatchSlot {
+        payload_buffer,
+        payload_memory,
+        output_buffer,
+        output_memory,
+        descriptor_pool,
+        descriptor_set,
+        query_pool,
+        fence,
+        command,
+        output_words,
+    })
+}
+
+unsafe fn submit_resident_batch(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    slot: &ResidentBatchSlot,
+    job: &SharedHmacSplitDispatch,
+    wg: u32,
+    groups: u32,
+    queue: vk::Queue,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if queue == vk::Queue::null() || slot.command == vk::CommandBuffer::null() {
+        return Err("resident batch queue or command buffer is null".into());
+    }
+    gpu.device.reset_fences(&[slot.fence])?;
+    gpu.device
+        .reset_command_buffer(slot.command, vk::CommandBufferResetFlags::empty())?;
+    gpu.device
+        .begin_command_buffer(slot.command, &vk::CommandBufferBeginInfo::builder())?;
+    gpu.device
+        .cmd_reset_query_pool(slot.command, slot.query_pool, 0, 2);
+    gpu.device.cmd_write_timestamp(
+        slot.command,
+        vk::PipelineStageFlags::TOP_OF_PIPE,
+        slot.query_pool,
+        0,
+    );
+    resident_chain::record_shared_hmac_split(
+        &gpu.device,
+        slot.command,
+        job,
+        BoundDispatch {
+            pipeline: kernel.pipeline,
+            layout: kernel.layout,
+            descriptors: slot.descriptor_set,
+            groups_x: groups,
+        },
+        wg,
+        1024,
+    )
+    .map_err(|error| format!("resident batch recording failed: {error:?}"))?;
+    gpu.device.cmd_write_timestamp(
+        slot.command,
+        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+        slot.query_pool,
+        1,
+    );
+    gpu.device.end_command_buffer(slot.command)?;
+    gpu.device.queue_submit(
+        queue,
+        &[vk::SubmitInfo::builder()
+            .command_buffers(&[slot.command])
+            .build()],
+        slot.fence,
+    )?;
+    Ok(())
+}
+
+unsafe fn collect_resident_batch(
+    gpu: &Gpu,
+    slot: &ResidentBatchSlot,
+) -> Result<ResidentBatchResult, Box<dyn std::error::Error>> {
+    gpu.device.wait_for_fences(&[slot.fence], true, u64::MAX)?;
+    let mut timestamps = [0u64; 2];
+    gpu.device.get_query_pool_results(
+        slot.query_pool,
+        0,
+        2,
+        &mut timestamps,
+        vk::QueryResultFlags::TYPE_64,
+    )?;
+    let gpu_ns =
+        (((timestamps[1] - timestamps[0]) as f64) * f64::from(gpu.timestamp_period)) as u64;
+    let output_bytes = (slot.output_words * 4) as u64;
+    let mapped = gpu.device.map_memory(
+        slot.output_memory,
+        0,
+        output_bytes,
+        vk::MemoryMapFlags::empty(),
+    )?;
+    let output = std::slice::from_raw_parts(mapped.cast::<u32>(), slot.output_words).to_vec();
+    gpu.device.unmap_memory(slot.output_memory);
+    Ok(ResidentBatchResult { output, gpu_ns })
+}
+
+unsafe fn destroy_resident_batch_slot(gpu: &Gpu, slot: ResidentBatchSlot) {
+    gpu.device.destroy_fence(slot.fence, None);
+    gpu.device.destroy_query_pool(slot.query_pool, None);
+    gpu.device
+        .destroy_descriptor_pool(slot.descriptor_pool, None);
+    gpu.device.destroy_buffer(slot.payload_buffer, None);
+    gpu.device.free_memory(slot.payload_memory, None);
+    gpu.device.destroy_buffer(slot.output_buffer, None);
+    gpu.device.free_memory(slot.output_memory, None);
+}
+
 unsafe fn shutdown(gpu: Gpu) {
     let _ = gpu.device.device_wait_idle();
     gpu.device.destroy_command_pool(gpu.command_pool, None);
@@ -1444,6 +1647,230 @@ fn order028_material_payload_async_overlap_physical_kat() -> Result<(), Box<dyn 
                 material_a.payload_words().len() * 4,
                 material_b.payload_words().len() * 4,
                 output_words * 4);
+        }
+    }
+
+    unsafe {
+        for (_, kernel) in kernels {
+            destroy_kernel(&gpu, kernel);
+        }
+        gpu.device.destroy_buffer(template_buffer, None);
+        gpu.device.free_memory(template_memory, None);
+        shutdown(gpu);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a physical Vulkan device with two compute queues and compiled split HMAC shader"]
+fn order029_resident_multibatch_queue_depth_autotune_physical_kat(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let records = parse_fixture(&root)?;
+    let gpu = unsafe { create_gpu_with_queue_count(2)? };
+    let queue_alt = gpu
+        .queue_alt
+        .ok_or("selected device did not expose an alternate compute queue")?;
+    let templates = repeated_tails(&records, 8);
+    assert_eq!(
+        templates.len(),
+        8,
+        "ORDER029 requires all eight material templates"
+    );
+    let template_bytes = templates
+        .iter()
+        .flat_map(|template| template.words().iter().flat_map(|word| word.to_ne_bytes()))
+        .collect::<Vec<_>>();
+    let (template_buffer, template_memory) = unsafe { create_buffer(&gpu, &template_bytes) }?;
+    let mut kernels = Vec::new();
+
+    for wg in [32u32, 64] {
+        let kernel = unsafe { create_kernel(&gpu, &shader_path(&root, "split", wg), 16, 3)? };
+        kernels.push((wg, kernel));
+        for buffer_slots in [2usize, 3] {
+            let count = 128usize;
+            let mut batches = Vec::with_capacity(buffer_slots);
+            let mut expected_batches = Vec::with_capacity(buffer_slots);
+            for batch in 0..buffer_slots {
+                let jobs = (0..count)
+                    .map(|index| {
+                        let global = batch * count + index;
+                        let record_index = global % records.len();
+                        SharedJob {
+                            template: (global % templates.len()) as u32,
+                            tail: &templates[record_index],
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let expected = (0..count)
+                    .flat_map(|index| {
+                        let global = batch * count + index;
+                        records[global % records.len()].expected
+                    })
+                    .collect::<Vec<_>>();
+                let material = pack(SharedHmacSplitDispatch::build(
+                    &templates,
+                    &jobs,
+                    PATCH_FIRST,
+                    PATCH_COUNT,
+                    count as u32,
+                    1_000_000,
+                    1_000_000,
+                ))?;
+                assert_eq!(material.template_words().len(), templates.len() * 32);
+                batches.push(material);
+                expected_batches.push(expected);
+            }
+            let output_words = count * 8;
+            let groups = pack(batches[0].groups(wg, 1024))?;
+            let commands = unsafe {
+                gpu.device.allocate_command_buffers(
+                    &vk::CommandBufferAllocateInfo::builder()
+                        .command_pool(gpu.command_pool)
+                        .level(vk::CommandBufferLevel::PRIMARY)
+                        .command_buffer_count(buffer_slots as u32),
+                )?
+            };
+            let mut slots = Vec::with_capacity(buffer_slots);
+            for (batch, command) in batches.iter().zip(commands.iter().copied()) {
+                slots.push(unsafe {
+                    create_resident_batch_slot(
+                        &gpu,
+                        &kernels
+                            .iter()
+                            .find(|(size, _)| *size == wg)
+                            .ok_or("missing ORDER029 workgroup kernel")?
+                            .1,
+                        template_buffer,
+                        template_bytes.len(),
+                        batch,
+                        output_words,
+                        command,
+                    )?
+                });
+            }
+            let kernel = &kernels
+                .iter()
+                .find(|(size, _)| *size == wg)
+                .ok_or("missing ORDER029 workgroup kernel")?
+                .1;
+
+            for batch in 0..buffer_slots {
+                unsafe {
+                    submit_resident_batch(
+                        &gpu,
+                        kernel,
+                        &slots[batch],
+                        &batches[batch],
+                        wg,
+                        groups,
+                        gpu.queue,
+                    )?;
+                    let result = collect_resident_batch(&gpu, &slots[batch])?;
+                    assert_output(
+                        &result.output,
+                        &expected_batches[batch],
+                        &format!("ORDER029 warmup wg={wg} buffers={buffer_slots} batch={batch}"),
+                    );
+                }
+            }
+
+            let mut best = None::<(u32, u64)>;
+            for repeat in 0..3u32 {
+                let serial_started = Instant::now();
+                let mut serial_gpu_sum_ns = 0u64;
+                for batch in 0..buffer_slots {
+                    unsafe {
+                        submit_resident_batch(
+                            &gpu,
+                            kernel,
+                            &slots[batch],
+                            &batches[batch],
+                            wg,
+                            groups,
+                            gpu.queue,
+                        )?;
+                        let result = collect_resident_batch(&gpu, &slots[batch])?;
+                        assert_output(
+                            &result.output,
+                            &expected_batches[batch],
+                            &format!(
+                                "ORDER029 serial wg={wg} buffers={buffer_slots} batch={batch} repeat={repeat}"
+                            ),
+                        );
+                        serial_gpu_sum_ns = serial_gpu_sum_ns.saturating_add(result.gpu_ns);
+                    }
+                }
+                let serial_wall_ns = serial_started.elapsed().as_nanos() as u64;
+
+                for queue_depth in 1..=buffer_slots as u32 {
+                    let pipeline_started = Instant::now();
+                    let mut pipeline_gpu_sum_ns = 0u64;
+                    let mut pipeline_gpu_max_ns = 0u64;
+                    for wave_start in (0..buffer_slots).step_by(queue_depth as usize) {
+                        let wave_end = (wave_start + queue_depth as usize).min(buffer_slots);
+                        for batch in wave_start..wave_end {
+                            let queue = if queue_depth == 1 || (batch - wave_start) % 2 == 0 {
+                                gpu.queue
+                            } else {
+                                queue_alt
+                            };
+                            unsafe {
+                                submit_resident_batch(
+                                    &gpu,
+                                    kernel,
+                                    &slots[batch],
+                                    &batches[batch],
+                                    wg,
+                                    groups,
+                                    queue,
+                                )?;
+                            }
+                        }
+                        for batch in wave_start..wave_end {
+                            unsafe {
+                                let result = collect_resident_batch(&gpu, &slots[batch])?;
+                                assert_output(
+                                    &result.output,
+                                    &expected_batches[batch],
+                                    &format!(
+                                        "ORDER029 pipeline wg={wg} buffers={buffer_slots} depth={queue_depth} batch={batch} repeat={repeat}"
+                                    ),
+                                );
+                                pipeline_gpu_sum_ns =
+                                    pipeline_gpu_sum_ns.saturating_add(result.gpu_ns);
+                                pipeline_gpu_max_ns = pipeline_gpu_max_ns.max(result.gpu_ns);
+                            }
+                        }
+                    }
+                    let pipeline_wall_ns = pipeline_started.elapsed().as_nanos() as u64;
+                    let ratio_milli = pipeline_wall_ns
+                        .saturating_mul(1_000)
+                        .checked_div(serial_wall_ns.max(1))
+                        .unwrap_or(0);
+                    if best.map_or(true, |(_, best_ratio)| ratio_milli < best_ratio) {
+                        best = Some((queue_depth, ratio_milli));
+                    }
+                    println!(
+                        "ORDER029_PIPELINE_AB,wg={wg},buffers={buffer_slots},queue_depth={queue_depth},repeat={repeat},batches={buffer_slots},templates=8,queue_family={},serial_wall_ns={serial_wall_ns},pipeline_wall_ns={pipeline_wall_ns},serial_gpu_sum_ns={serial_gpu_sum_ns},pipeline_gpu_sum_ns={pipeline_gpu_sum_ns},pipeline_gpu_max_ns={pipeline_gpu_max_ns},pipeline_over_serial_milli={ratio_milli},template_bytes={},payload_bytes={},output_bytes={}",
+                        gpu.queue_family,
+                        template_bytes.len(),
+                        batches[0].payload_words().len() * 4,
+                        output_words * 4,
+                    );
+                }
+            }
+            let (best_depth, best_ratio) = best.ok_or("ORDER029 did not measure a queue depth")?;
+            println!(
+                "ORDER029_AUTOTUNE,wg={wg},buffers={buffer_slots},best_queue_depth={best_depth},best_pipeline_over_serial_milli={best_ratio}"
+            );
+
+            unsafe {
+                for slot in slots {
+                    destroy_resident_batch_slot(&gpu, slot);
+                }
+                gpu.device.free_command_buffers(gpu.command_pool, &commands);
+            }
         }
     }
 
