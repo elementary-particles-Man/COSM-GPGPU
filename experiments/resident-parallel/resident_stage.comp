@@ -1,0 +1,42 @@
+#version 450
+// Public synthetic eight-stage resident-chain fixture.
+// The plan/index/material buffer is immutable; state ping-pongs between two
+// caller-owned buffers. No private CSE source, key, or production route.
+#ifndef WG_SIZE
+#define WG_SIZE 32
+#endif
+layout(local_size_x=WG_SIZE) in;
+layout(set=0,binding=0,std430) readonly buffer PlanData {uint words[];} plan_data;
+layout(set=0,binding=1,std430) readonly buffer StateIn {uint words[];} src;
+layout(set=0,binding=2,std430) writeonly buffer StateOut {uint words[];} dst;
+layout(push_constant) uniform Params {
+ uint index_offset;
+ uint count;
+ uint layer;
+ uint unit_bytes;
+} pc;
+
+uint rol(uint value,uint shift){return (value<<shift)|(value>>(32u-shift));}
+
+void main(){
+ uint id=gl_GlobalInvocationID.x;
+ if(pc.unit_bytes!=4096u||pc.count==0u||id>=pc.count||pc.layer>=8u)return;
+ uint unit_count=plan_data.words[0];
+ uint indices_base=plan_data.words[1];
+ uint canonical_base=plan_data.words[2];
+ uint material_base=plan_data.words[3];
+ uint index=pc.index_offset+id;
+ if(unit_count==0u||index>=unit_count*8u)return;
+ uint logical=plan_data.words[indices_base+index];
+ if(logical>=unit_count)return;
+ uint canonical=plan_data.words[canonical_base+logical*8u+pc.layer];
+ if(canonical>=8u)return;
+ uint in_base=logical*8u;
+ uint out_base=logical*8u;
+ for(uint i=0u;i<8u;i++){
+  uint shift=((pc.layer+i)%31u)+1u;
+  uint salt=(pc.layer+1u)*0x9e3779b9u+i;
+  dst.words[out_base+i]=rol(src.words[in_base+i],shift)
+      ^plan_data.words[material_base+canonical*8u+i]^salt;
+ }
+}

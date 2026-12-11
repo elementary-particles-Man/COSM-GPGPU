@@ -8,6 +8,7 @@ use ash::{vk, Device, Entry, Instance};
 use cosm_gpgpu_core::prepared_sha256::{
     HmacPrefixDispatch, HmacPrefixMaterial, HmacTail, PackError, PreparedDispatch,
 };
+use cosm_gpgpu_core::resident_chain::{Direction, ResidentPlan, UnitKind, UnitPlan};
 use cosm_gpgpu_core::shared_hmac::{SharedHmacDispatch, SharedHmacSplitDispatch, SharedJob};
 use cosm_gpgpu_vulkan::resident_chain::{self, BoundDispatch};
 use std::ffi::CString;
@@ -83,6 +84,24 @@ struct ResidentBatchSlot {
 }
 
 struct ResidentBatchResult {
+    output: Vec<u32>,
+    gpu_ns: u64,
+}
+
+struct ResidentChainSlot {
+    state_a_buffer: vk::Buffer,
+    state_a_memory: vk::DeviceMemory,
+    state_b_buffer: vk::Buffer,
+    state_b_memory: vk::DeviceMemory,
+    descriptor_pool: vk::DescriptorPool,
+    descriptor_sets: Vec<vk::DescriptorSet>,
+    query_pool: vk::QueryPool,
+    fence: vk::Fence,
+    command: vk::CommandBuffer,
+    state_words: usize,
+}
+
+struct ResidentChainResult {
     output: Vec<u32>,
     gpu_ns: u64,
 }
@@ -201,6 +220,10 @@ fn shader_path(root: &Path, kind: &str, wg: u32) -> PathBuf {
             32 => "COSM_HMAC_SHARED_SPLIT_OUTER_WG32_SPV",
             _ => "COSM_HMAC_SHARED_SPLIT_OUTER_WG64_SPV",
         },
+        "resident_stage" => match wg {
+            32 => "COSM_RESIDENT_STAGE_WG32_SPV",
+            _ => "COSM_RESIDENT_STAGE_WG64_SPV",
+        },
         "prefix" => match wg {
             32 => "COSM_HMAC_PREFIX_WG32_SPV",
             _ => "COSM_HMAC_PREFIX_WG64_SPV",
@@ -214,12 +237,13 @@ fn shader_path(root: &Path, kind: &str, wg: u32) -> PathBuf {
                 "prefix" => "gpu_prefix",
                 "split" => "shared_split",
                 "split_outer" => "shared_split_outer",
+                "resident_stage" => "resident_stage",
                 _ => kind,
             };
-            let dir = if kind == "split" || kind == "split_outer" {
-                ".scratch/ri-027"
-            } else {
-                ".scratch/ri-024-addendum"
+            let dir = match kind {
+                "split" | "split_outer" => ".scratch/ri-027",
+                "resident_stage" => ".scratch/ri-030",
+                _ => ".scratch/ri-024-addendum",
             };
             root.join(format!("{dir}/hmac_{file_kind}_wg{wg}.spv"))
         })
@@ -1183,6 +1207,270 @@ unsafe fn destroy_resident_batch_slot(gpu: &Gpu, slot: ResidentBatchSlot) {
     gpu.device.free_memory(slot.output_memory, None);
 }
 
+fn chain_plan_data(
+    plan: &ResidentPlan,
+    unit_plans: &[UnitPlan],
+    materials: &[[u32; 8]; 8],
+) -> Vec<u32> {
+    let indices_base = 4usize;
+    let canonical_base = indices_base + plan.indices().len();
+    let material_base = canonical_base + unit_plans.len() * 8;
+    let mut words = vec![0u32; material_base + materials.len() * 8];
+    words[0] = unit_plans.len() as u32;
+    words[1] = indices_base as u32;
+    words[2] = canonical_base as u32;
+    words[3] = material_base as u32;
+    words[indices_base..canonical_base].copy_from_slice(plan.indices());
+    for (unit, unit_plan) in unit_plans.iter().enumerate() {
+        let base = canonical_base + unit * 8;
+        words[base..base + 8].copy_from_slice(&unit_plan.canonical_ids.map(u32::from));
+    }
+    for (canonical, material) in materials.iter().enumerate() {
+        let base = material_base + canonical * 8;
+        words[base..base + 8].copy_from_slice(material);
+    }
+    words
+}
+
+fn chain_expected(initial: &[u32], unit_plans: &[UnitPlan], materials: &[[u32; 8]; 8]) -> Vec<u32> {
+    let mut state = initial.to_vec();
+    for layer in 0..8usize {
+        let mut next = vec![0u32; state.len()];
+        for (unit, unit_plan) in unit_plans.iter().enumerate() {
+            let canonical = unit_plan.canonical_ids[layer] as usize;
+            for word in 0..8usize {
+                let shift = ((layer + word) % 31 + 1) as u32;
+                let salt = (layer as u32 + 1)
+                    .wrapping_mul(0x9e37_79b9)
+                    .wrapping_add(word as u32);
+                next[unit * 8 + word] =
+                    state[unit * 8 + word].rotate_left(shift) ^ materials[canonical][word] ^ salt;
+            }
+        }
+        state = next;
+    }
+    state
+}
+
+unsafe fn create_resident_chain_slot(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    plan_buffer: vk::Buffer,
+    plan_bytes: usize,
+    initial_state: &[u32],
+    command: vk::CommandBuffer,
+) -> Result<ResidentChainSlot, Box<dyn std::error::Error>> {
+    let state_bytes = initial_state
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let empty_state_bytes = vec![0u8; state_bytes.len()];
+    let (state_a_buffer, state_a_memory) = create_buffer(gpu, &state_bytes)?;
+    let (state_b_buffer, state_b_memory) = create_buffer(gpu, &empty_state_bytes)?;
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(24)
+        .build()];
+    let descriptor_pool = gpu.device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(8)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let layouts = vec![kernel.descriptor_layout; 8];
+    let descriptor_sets = gpu.device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&layouts),
+    )?;
+    let plan_info = [vk::DescriptorBufferInfo::builder()
+        .buffer(plan_buffer)
+        .offset(0)
+        .range(plan_bytes as u64)
+        .build()];
+    let state_range = state_bytes.len() as u64;
+    for (stage, descriptor_set) in descriptor_sets.iter().enumerate() {
+        let input_buffer = if stage % 2 == 0 {
+            state_a_buffer
+        } else {
+            state_b_buffer
+        };
+        let output_buffer = if stage % 2 == 0 {
+            state_b_buffer
+        } else {
+            state_a_buffer
+        };
+        let input_info = [vk::DescriptorBufferInfo::builder()
+            .buffer(input_buffer)
+            .offset(0)
+            .range(state_range)
+            .build()];
+        let output_info = [vk::DescriptorBufferInfo::builder()
+            .buffer(output_buffer)
+            .offset(0)
+            .range(state_range)
+            .build()];
+        let writes = [
+            vk::WriteDescriptorSet::builder()
+                .dst_set(*descriptor_set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(&plan_info)
+                .build(),
+            vk::WriteDescriptorSet::builder()
+                .dst_set(*descriptor_set)
+                .dst_binding(1)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(&input_info)
+                .build(),
+            vk::WriteDescriptorSet::builder()
+                .dst_set(*descriptor_set)
+                .dst_binding(2)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(&output_info)
+                .build(),
+        ];
+        gpu.device.update_descriptor_sets(&writes, &[]);
+    }
+    let query_pool = gpu.device.create_query_pool(
+        &vk::QueryPoolCreateInfo::builder()
+            .query_type(vk::QueryType::TIMESTAMP)
+            .query_count(2),
+        None,
+    )?;
+    let fence = gpu
+        .device
+        .create_fence(&vk::FenceCreateInfo::default(), None)?;
+    Ok(ResidentChainSlot {
+        state_a_buffer,
+        state_a_memory,
+        state_b_buffer,
+        state_b_memory,
+        descriptor_pool,
+        descriptor_sets,
+        query_pool,
+        fence,
+        command,
+        state_words: initial_state.len(),
+    })
+}
+
+unsafe fn reset_resident_chain_input(
+    gpu: &Gpu,
+    slot: &ResidentChainSlot,
+    initial_state: &[u32],
+) -> Result<(), Box<dyn std::error::Error>> {
+    if initial_state.len() != slot.state_words {
+        return Err("resident chain initial state width mismatch".into());
+    }
+    let bytes = initial_state.len() * 4;
+    let mapped = gpu.device.map_memory(
+        slot.state_a_memory,
+        0,
+        bytes as u64,
+        vk::MemoryMapFlags::empty(),
+    )?;
+    std::ptr::copy_nonoverlapping(initial_state.as_ptr(), mapped.cast(), initial_state.len());
+    gpu.device.unmap_memory(slot.state_a_memory);
+    Ok(())
+}
+
+unsafe fn submit_resident_chain(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    slot: &ResidentChainSlot,
+    plan: &ResidentPlan,
+    wg: u32,
+    queue: vk::Queue,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if queue == vk::Queue::null() || slot.command == vk::CommandBuffer::null() {
+        return Err("resident chain queue or command buffer is null".into());
+    }
+    gpu.device.reset_fences(&[slot.fence])?;
+    gpu.device
+        .reset_command_buffer(slot.command, vk::CommandBufferResetFlags::empty())?;
+    gpu.device
+        .begin_command_buffer(slot.command, &vk::CommandBufferBeginInfo::builder())?;
+    gpu.device
+        .cmd_reset_query_pool(slot.command, slot.query_pool, 0, 2);
+    gpu.device.cmd_write_timestamp(
+        slot.command,
+        vk::PipelineStageFlags::TOP_OF_PIPE,
+        slot.query_pool,
+        0,
+    );
+    let mut bindings = Vec::with_capacity(plan.stages().len());
+    for (stage_index, stage) in plan.stages().iter().enumerate() {
+        let mut row = Vec::with_capacity(stage.buckets.len());
+        for bucket in &stage.buckets {
+            let groups = bucket.count / wg + u32::from(bucket.count % wg != 0);
+            row.push(BoundDispatch {
+                pipeline: kernel.pipeline,
+                layout: kernel.layout,
+                descriptors: slot.descriptor_sets[stage_index],
+                groups_x: groups,
+            });
+        }
+        bindings.push(row);
+    }
+    resident_chain::record(&gpu.device, slot.command, plan, &bindings)
+        .map_err(|error| format!("resident chain recording failed: {error:?}"))?;
+    gpu.device.cmd_write_timestamp(
+        slot.command,
+        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+        slot.query_pool,
+        1,
+    );
+    gpu.device.end_command_buffer(slot.command)?;
+    gpu.device.queue_submit(
+        queue,
+        &[vk::SubmitInfo::builder()
+            .command_buffers(&[slot.command])
+            .build()],
+        slot.fence,
+    )?;
+    Ok(())
+}
+
+unsafe fn collect_resident_chain(
+    gpu: &Gpu,
+    slot: &ResidentChainSlot,
+) -> Result<ResidentChainResult, Box<dyn std::error::Error>> {
+    gpu.device.wait_for_fences(&[slot.fence], true, u64::MAX)?;
+    let mut timestamps = [0u64; 2];
+    gpu.device.get_query_pool_results(
+        slot.query_pool,
+        0,
+        2,
+        &mut timestamps,
+        vk::QueryResultFlags::TYPE_64,
+    )?;
+    let gpu_ns =
+        (((timestamps[1] - timestamps[0]) as f64) * f64::from(gpu.timestamp_period)) as u64;
+    let output_bytes = (slot.state_words * 4) as u64;
+    // Eight stages end in the A buffer: A->B->A repeated four times.
+    let mapped = gpu.device.map_memory(
+        slot.state_a_memory,
+        0,
+        output_bytes,
+        vk::MemoryMapFlags::empty(),
+    )?;
+    let output = std::slice::from_raw_parts(mapped.cast::<u32>(), slot.state_words).to_vec();
+    gpu.device.unmap_memory(slot.state_a_memory);
+    Ok(ResidentChainResult { output, gpu_ns })
+}
+
+unsafe fn destroy_resident_chain_slot(gpu: &Gpu, slot: ResidentChainSlot) {
+    gpu.device.destroy_fence(slot.fence, None);
+    gpu.device.destroy_query_pool(slot.query_pool, None);
+    gpu.device
+        .destroy_descriptor_pool(slot.descriptor_pool, None);
+    gpu.device.destroy_buffer(slot.state_a_buffer, None);
+    gpu.device.free_memory(slot.state_a_memory, None);
+    gpu.device.destroy_buffer(slot.state_b_buffer, None);
+    gpu.device.free_memory(slot.state_b_memory, None);
+}
+
 unsafe fn shutdown(gpu: Gpu) {
     let _ = gpu.device.device_wait_idle();
     gpu.device.destroy_command_pool(gpu.command_pool, None);
@@ -1880,6 +2168,232 @@ fn order029_resident_multibatch_queue_depth_autotune_physical_kat(
         }
         gpu.device.destroy_buffer(template_buffer, None);
         gpu.device.free_memory(template_memory, None);
+        shutdown(gpu);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a physical Vulkan device with two compute queues and compiled resident-stage shader"]
+fn order030_genuine_eight_layer_resident_chain_physical_kat(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let gpu = unsafe { create_gpu_with_queue_count(2)? };
+    let queue_alt = gpu
+        .queue_alt
+        .ok_or("selected device did not expose an alternate compute queue")?;
+    let unit_plans = (0..32usize)
+        .map(|unit| {
+            let canonical_ids = core::array::from_fn(|layer| {
+                let position = (layer + unit) % 8;
+                let canonical = match unit % 3 {
+                    0 => 7 - position,
+                    1 => (position * 3) % 8,
+                    _ => position,
+                };
+                canonical as u8
+            });
+            UnitPlan { canonical_ids }
+        })
+        .collect::<Vec<_>>();
+    let plan = ResidentPlan::build(
+        UnitKind::Storage4096,
+        Direction::Encrypt,
+        &unit_plans,
+        unit_plans.len() as u32,
+    )
+    .map_err(|error| format!("ORDER030 plan build failed: {error:?}"))?;
+    assert_eq!(plan.stages().len(), 8);
+    assert_eq!(plan.dispatch_count(), 64);
+    let materials = core::array::from_fn(|canonical| {
+        core::array::from_fn(|word| {
+            0x1357_9bdfu32
+                .wrapping_add((canonical as u32).wrapping_mul(0x1020_3040))
+                .rotate_left((word + canonical) as u32 % 31 + 1)
+                ^ (word as u32).wrapping_mul(0x0101_0101)
+        })
+    });
+    let plan_words = chain_plan_data(&plan, &unit_plans, &materials);
+    let plan_bytes = plan_words
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let (plan_buffer, plan_memory) = unsafe { create_buffer(&gpu, &plan_bytes) }?;
+    let initial_state = (0..unit_plans.len() * 8)
+        .map(|index| {
+            0x2468_ace1u32
+                .wrapping_add((index as u32).wrapping_mul(0x0102_0305))
+                .rotate_left((index % 29 + 1) as u32)
+        })
+        .collect::<Vec<_>>();
+    let expected = chain_expected(&initial_state, &unit_plans, &materials);
+    let mut kernels = Vec::new();
+    for wg in [32u32, 64] {
+        kernels.push((wg, unsafe {
+            create_kernel(&gpu, &shader_path(&root, "resident_stage", wg), 16, 3)?
+        }));
+    }
+    let mut global_best = None::<(u32, usize, u32, u64)>;
+    let batch_count = 8usize;
+    let logical_state_bytes = (plan.unit_count() as u64)
+        .saturating_mul(8)
+        .saturating_mul(4)
+        .saturating_mul(2)
+        .saturating_mul(8)
+        .saturating_mul(batch_count as u64);
+
+    for (wg, kernel) in &kernels {
+        for buffer_slots in [2usize, 3] {
+            let commands = unsafe {
+                gpu.device.allocate_command_buffers(
+                    &vk::CommandBufferAllocateInfo::builder()
+                        .command_pool(gpu.command_pool)
+                        .level(vk::CommandBufferLevel::PRIMARY)
+                        .command_buffer_count(buffer_slots as u32),
+                )?
+            };
+            let mut slots = Vec::with_capacity(buffer_slots);
+            for command in commands.iter().copied() {
+                slots.push(unsafe {
+                    create_resident_chain_slot(
+                        &gpu,
+                        kernel,
+                        plan_buffer,
+                        plan_bytes.len(),
+                        &initial_state,
+                        command,
+                    )?
+                });
+            }
+            unsafe {
+                reset_resident_chain_input(&gpu, &slots[0], &initial_state)?;
+                submit_resident_chain(&gpu, kernel, &slots[0], &plan, *wg, gpu.queue)?;
+                let warm = collect_resident_chain(&gpu, &slots[0])?;
+                assert_output(&warm.output, &expected, &format!("ORDER030 warmup wg={wg}"));
+            }
+
+            for queue_depth in 1..=buffer_slots as u32 {
+                let mut best_candidate = 0u64;
+                for repeat in 0..3u32 {
+                    let serial_started = Instant::now();
+                    let mut serial_gpu_sum_ns = 0u64;
+                    for _batch in 0..batch_count {
+                        unsafe {
+                            reset_resident_chain_input(&gpu, &slots[0], &initial_state)?;
+                            submit_resident_chain(&gpu, kernel, &slots[0], &plan, *wg, gpu.queue)?;
+                            let result = collect_resident_chain(&gpu, &slots[0])?;
+                            assert_output(
+                                &result.output,
+                                &expected,
+                                &format!(
+                                    "ORDER030 serial wg={wg} buffers={buffer_slots} depth={queue_depth} repeat={repeat}"
+                                ),
+                            );
+                            serial_gpu_sum_ns = serial_gpu_sum_ns.saturating_add(result.gpu_ns);
+                        }
+                    }
+                    let serial_wall_ns = serial_started.elapsed().as_nanos() as u64;
+                    let pipeline_started = Instant::now();
+                    let mut pipeline_gpu_sum_ns = 0u64;
+                    let mut pipeline_gpu_max_ns = 0u64;
+                    for wave_start in (0..batch_count).step_by(queue_depth as usize) {
+                        let wave_end = (wave_start + queue_depth as usize).min(batch_count);
+                        for batch in wave_start..wave_end {
+                            let slot_index = batch % buffer_slots;
+                            let queue = if queue_depth == 1 || (batch - wave_start) % 2 == 0 {
+                                gpu.queue
+                            } else {
+                                queue_alt
+                            };
+                            unsafe {
+                                reset_resident_chain_input(
+                                    &gpu,
+                                    &slots[slot_index],
+                                    &initial_state,
+                                )?;
+                                submit_resident_chain(
+                                    &gpu,
+                                    kernel,
+                                    &slots[slot_index],
+                                    &plan,
+                                    *wg,
+                                    queue,
+                                )?;
+                            }
+                        }
+                        for batch in wave_start..wave_end {
+                            let slot_index = batch % buffer_slots;
+                            unsafe {
+                                let result = collect_resident_chain(&gpu, &slots[slot_index])?;
+                                assert_output(
+                                    &result.output,
+                                    &expected,
+                                    &format!(
+                                        "ORDER030 pipeline wg={wg} buffers={buffer_slots} depth={queue_depth} repeat={repeat} batch={batch}"
+                                    ),
+                                );
+                                pipeline_gpu_sum_ns =
+                                    pipeline_gpu_sum_ns.saturating_add(result.gpu_ns);
+                                pipeline_gpu_max_ns = pipeline_gpu_max_ns.max(result.gpu_ns);
+                            }
+                        }
+                    }
+                    let pipeline_wall_ns = pipeline_started.elapsed().as_nanos() as u64;
+                    let total_units = (batch_count as u64) * plan.unit_count() as u64;
+                    let serial_units_per_sec = total_units
+                        .saturating_mul(1_000_000_000)
+                        .checked_div(serial_wall_ns.max(1))
+                        .unwrap_or(0);
+                    let pipeline_units_per_sec = total_units
+                        .saturating_mul(1_000_000_000)
+                        .checked_div(pipeline_wall_ns.max(1))
+                        .unwrap_or(0);
+                    let ratio_milli = pipeline_wall_ns
+                        .saturating_mul(1_000)
+                        .checked_div(serial_wall_ns.max(1))
+                        .unwrap_or(0);
+                    let logical_gbps_milli = logical_state_bytes
+                        .saturating_mul(1_000)
+                        .checked_div(pipeline_gpu_sum_ns.max(1))
+                        .unwrap_or(0);
+                    best_candidate = best_candidate.max(pipeline_units_per_sec);
+                    if global_best.map_or(true, |(_, _, _, throughput)| {
+                        pipeline_units_per_sec > throughput
+                    }) {
+                        global_best =
+                            Some((*wg, buffer_slots, queue_depth, pipeline_units_per_sec));
+                    }
+                    println!(
+                        "ORDER030_CHAIN_AB,wg={wg},buffers={buffer_slots},queue_depth={queue_depth},repeat={repeat},batches={batch_count},stages=8,dispatches={},queue_family={},serial_wall_ns={serial_wall_ns},pipeline_wall_ns={pipeline_wall_ns},serial_gpu_sum_ns={serial_gpu_sum_ns},pipeline_gpu_sum_ns={pipeline_gpu_sum_ns},pipeline_gpu_max_ns={pipeline_gpu_max_ns},pipeline_over_serial_milli={ratio_milli},serial_units_per_sec={serial_units_per_sec},pipeline_units_per_sec={pipeline_units_per_sec},logical_state_bytes={logical_state_bytes},logical_state_gbps_milli={logical_gbps_milli},plan_bytes={},state_bytes={}",
+                        plan.dispatch_count(),
+                        gpu.queue_family,
+                        plan_bytes.len(),
+                        initial_state.len() * 4,
+                    );
+                }
+                println!(
+                    "ORDER030_AUTOTUNE,wg={wg},buffers={buffer_slots},best_queue_depth_throughput={best_candidate}"
+                );
+            }
+            unsafe {
+                for slot in slots {
+                    destroy_resident_chain_slot(&gpu, slot);
+                }
+                gpu.device.free_command_buffers(gpu.command_pool, &commands);
+            }
+        }
+    }
+    let (best_wg, best_buffers, best_depth, best_throughput) =
+        global_best.ok_or("ORDER030 did not measure a chain candidate")?;
+    println!(
+        "ORDER030_WAVE_AUTOTUNE,best_wg={best_wg},best_buffers={best_buffers},best_queue_depth={best_depth},best_pipeline_units_per_sec={best_throughput}"
+    );
+    unsafe {
+        for (_, kernel) in kernels {
+            destroy_kernel(&gpu, kernel);
+        }
+        gpu.device.destroy_buffer(plan_buffer, None);
+        gpu.device.free_memory(plan_memory, None);
         shutdown(gpu);
     }
     Ok(())
