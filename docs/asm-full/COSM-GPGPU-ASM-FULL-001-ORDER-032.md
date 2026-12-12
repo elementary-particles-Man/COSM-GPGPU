@@ -91,7 +91,7 @@ New artifacts:
 - `crates/cosm-gpgpu-vulkan/tests/order032_partial_chain.rs`
 
 Both segment binaries were compiled with `WG_SIZE=32` and passed exact parity
-for all 20 cases per fixture size. At count 512:
+for all 10 cases per fixture size (20 cases total). At count 512:
 
 | unit | direction | partial GPU ns | monolithic GPU ns | partial e2e ns | ORDER031 distinct e2e ns |
 |---:|:---:|---:|---:|---:|---:|
