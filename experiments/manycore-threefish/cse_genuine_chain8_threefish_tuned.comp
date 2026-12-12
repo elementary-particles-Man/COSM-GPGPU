@@ -686,11 +686,19 @@ void main(){
     if(gl_SubgroupID!=0u||gl_SubgroupSize<32u)return;
     if((subgroupBallot(true).x&0x01ffffffu)!=0x01ffffffu)return;
     uint lane=gl_LocalInvocationID.x;
-    uint id=gl_WorkGroupID.x;
     uint length=uint(data.w.length());
     if(length<4u)return;
     uint count=data.w[0],unit_bytes=data.w[1],direction=data.w[3];
-    if((unit_bytes!=1280u&&unit_bytes!=4096u)||direction>1u||id>=count)return;
+    if((unit_bytes!=1280u&&unit_bytes!=4096u)||direction>1u)return;
+
+#ifdef PERSISTENT_WORKGROUP
+    uint workgroup_stride=gl_NumWorkGroups.x;
+    if(workgroup_stride==0u)return;
+    for(uint id=gl_WorkGroupID.x;id<count;id+=workgroup_stride){
+#else
+    uint id=gl_WorkGroupID.x;
+    if(id>=count)return;
+#endif
 
     uint unit_words=unit_bytes/4u,half_words=unit_words/2u;
     uint nblocks64=(unit_bytes/2u)/64u;
@@ -726,4 +734,9 @@ void main(){
     // Zeroize LDS before exit
     for(uint i=lane;i<60u;i+=WG_SIZE)sh_sk[i]=0u;
     for(uint i=lane;i<unit_words;i+=WG_SIZE)sh_buf[i]=0u;
+#ifdef PERSISTENT_WORKGROUP
+    memoryBarrierShared();
+    barrier();
+    }
+#endif
 }

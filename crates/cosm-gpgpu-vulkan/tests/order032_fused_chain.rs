@@ -324,7 +324,12 @@ unsafe fn run_group(
         &[descriptor_set],
         &[],
     );
-    device.cmd_dispatch(command, group.records.len() as u32, 1, 1);
+    let dispatch_groups = std::env::var("COSM_ORDER035_DISPATCH_GROUPS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(group.records.len());
+    assert!(dispatch_groups > 0 && dispatch_groups <= group.records.len());
+    device.cmd_dispatch(command, dispatch_groups as u32, 1, 1);
     device.cmd_write_timestamp(
         command,
         vk::PipelineStageFlags::COMPUTE_SHADER,
@@ -383,10 +388,21 @@ unsafe fn run_group(
     } else {
         (group.records.len() * group.unit_bytes) as f64 * 1_000_000_000.0 / gpu_ns as f64
     };
+    let variant = if std::env::var_os("COSM_ORDER035_DISPATCH_GROUPS").is_some() {
+        "BOUNDED_PERSISTENT"
+    } else {
+        "MONOLITHIC"
+    };
+    let marker = if variant == "BOUNDED_PERSISTENT" {
+        "ORDER035_AB"
+    } else {
+        "ORDER032_FUSED_AB"
+    };
     println!(
-        "ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes={},count={},direction={},gpu_ns={},end_to_end_ns={},throughput_bytes_s={:.3},host_upload_bytes={},intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes={},per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE",
+        "{marker},variant={variant},unit_bytes={},count={},dispatch_groups={},direction={},gpu_ns={},end_to_end_ns={},throughput_bytes_s={:.3},host_upload_bytes={},intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes={},per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE",
         group.unit_bytes,
         group.records.len(),
+        dispatch_groups,
         if direction == 0 { "ENCRYPT" } else { "DECRYPT" },
         gpu_ns,
         end_to_end_ns,
