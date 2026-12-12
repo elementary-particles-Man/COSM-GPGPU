@@ -119,6 +119,20 @@ partial1 SPIR-V:
   SHA256 3b2b704a9fb16574aa4084fc6a11f5c0367af614f5b134c2e02ea0587f88017c
 ```
 
+## Hardware capability evidence
+
+ROCm/HSA `rocminfo` identified the physical target as `gfx1102` / AMD Radeon
+RX 7600 XT with Wave32, 32 compute units, 32 KiB L1, 2 MiB L2, 64 KiB group
+memory, 128-byte cacheline, and no coherent host access. This supports the
+WG32 experiment and the device-local resident-buffer design. The same report
+states `IOMMU Support:: None`; therefore no DMA/IOMMU ownership handover or
+direct firmware queue path was attempted.
+
+```text
+rocminfo raw log:
+  SHA256 f428bd685e155d069f8c0bbc42271a9fbf16a0c4b0e43d957c1771b1985bf6a3
+```
+
 ## Verification limits and remaining ORDER032 scope
 
 - VVL, `spirv-val`, `spirv-dis`, `amdllpc`, and AMD VGPR/SGPR/spill/scratch
