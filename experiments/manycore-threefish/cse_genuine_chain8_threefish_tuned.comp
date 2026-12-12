@@ -1,0 +1,729 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_ballot : require
+// Genuine unmodified Mail-derived 8-layer GPU-resident chain (ctx idx=880):
+//   [30, 220, 179, 164, 39, 123, 135, 169]
+// Zero intermediate host transfers; single workgroup (32 lanes) per unit:
+//   L0: ID  30 (SHAKE128 Balanced Feistel PRF, 16r, rate=168)
+//   L1: ID 220 (AES-256 Balanced Feistel PRF, 16r, mandatory aes_class)
+//   L2: ID 179 (AES-256 CTR-derived Full-Unit, mandatory aes_class)
+//   L3: ID 164 (SHA3-512 + HKDF-SHA256 Balanced Feistel PRF, 16r, rate=72)
+//   L4: ID  39 (Threefish-512 Wide-Block Feistel, 16r, split-u32)
+//   L5: ID 123 (SHA-256 + HKDF-SHA256 Hash-XOF Feistel, 16r)
+//   L6: ID 135 (SEED-128 + Benes/Waksman Structural Nonlinear Hybrid, 4r)
+//   L7: ID 169 (X25519 ECC-Material Feistel, 16r, point_len=32, mandatory ecc_class)
+// Buffer layout (std430 u32 words):
+//   w[0] = unit_count, w[1] = unit_bytes (1280 or 4096), w[2] = 8, w[3] = direction (0=enc, 1=dec)
+//   Per unit:
+//     L0..L7 pre-derived materials packed contiguously, followed by unit_words payload.
+#ifndef WG_SIZE
+#define WG_SIZE 32
+#endif
+layout(local_size_x=WG_SIZE,local_size_y=1,local_size_z=1) in;
+layout(set=0,binding=0,std430) buffer Data { uint w[]; } data;
+
+// ---------- Shared LDS (scrubbed before exit) ----------
+shared uint sh_buf[1024];   // 4 KiB: SEED/Benes out-of-place perm + Threefish chaining
+shared uint sh_sk[60];      // 240 B: AES-256 / SEED-128 expanded round keys
+
+// ---------- Constants ----------
+const uint rho[25]=uint[25](0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14);
+const uvec2 rc[24]=uvec2[24](
+uvec2(0x00000001u,0u),uvec2(0x00008082u,0u),uvec2(0x0000808au,0x80000000u),uvec2(0x80008000u,0x80000000u),
+uvec2(0x0000808bu,0u),uvec2(0x80000001u,0u),uvec2(0x80008081u,0x80000000u),uvec2(0x00008009u,0x80000000u),
+uvec2(0x0000008au,0u),uvec2(0x00000088u,0u),uvec2(0x80008009u,0u),uvec2(0x8000000au,0u),
+uvec2(0x8000808bu,0u),uvec2(0x0000008bu,0x80000000u),uvec2(0x00008089u,0x80000000u),uvec2(0x00008003u,0x80000000u),
+uvec2(0x00008002u,0x80000000u),uvec2(0x00000080u,0x80000000u),uvec2(0x0000800au,0u),uvec2(0x8000000au,0x80000000u),
+uvec2(0x80008081u,0x80000000u),uvec2(0x00008080u,0x80000000u),uvec2(0x80000001u,0u),uvec2(0x80008008u,0x80000000u));
+
+const uint ECC_PREFIX[6]=uint[6](0x46465554u,0x4553432du,0x4343452du,0x4945462du,0x4c455453u,0x0031562du);
+
+const uint AES_SBOX[256]=uint[256](
+0x63u,0x7cu,0x77u,0x7bu,0xf2u,0x6bu,0x6fu,0xc5u,0x30u,0x01u,0x67u,0x2bu,0xfeu,0xd7u,0xabu,0x76u,
+0xcau,0x82u,0xc9u,0x7du,0xfau,0x59u,0x47u,0xf0u,0xadu,0xd4u,0xa2u,0xafu,0x9cu,0xa4u,0x72u,0xc0u,
+0xb7u,0xfdu,0x93u,0x26u,0x36u,0x3fu,0xf7u,0xccu,0x34u,0xa5u,0xe5u,0xf1u,0x71u,0xd8u,0x31u,0x15u,
+0x04u,0xc7u,0x23u,0xc3u,0x18u,0x96u,0x05u,0x9au,0x07u,0x12u,0x80u,0xe2u,0xebu,0x27u,0xb2u,0x75u,
+0x09u,0x83u,0x2cu,0x1au,0x1bu,0x6eu,0x5au,0xa0u,0x52u,0x3bu,0xd6u,0xb3u,0x29u,0xe3u,0x2fu,0x84u,
+0x53u,0xd1u,0x00u,0xedu,0x20u,0xfcu,0xb1u,0x5bu,0x6au,0xcbu,0xbeu,0x39u,0x4au,0x4cu,0x58u,0xcfu,
+0xd0u,0xefu,0xaau,0xfbu,0x43u,0x4du,0x33u,0x85u,0x45u,0xf9u,0x02u,0x7fu,0x50u,0x3cu,0x9fu,0xa8u,
+0x51u,0xa3u,0x40u,0x8fu,0x92u,0x9du,0x38u,0xf5u,0xbcu,0xb6u,0xdau,0x21u,0x10u,0xffu,0xf3u,0xd2u,
+0xcdu,0x0cu,0x13u,0xecu,0x5fu,0x97u,0x44u,0x17u,0xc4u,0xa7u,0x7eu,0x3du,0x64u,0x5du,0x19u,0x73u,
+0x60u,0x81u,0x4fu,0xdcu,0x22u,0x2au,0x90u,0x88u,0x46u,0xeeu,0xb8u,0x14u,0xdeu,0x5eu,0x0bu,0xdbu,
+0xe0u,0x32u,0x3au,0x0au,0x49u,0x06u,0x24u,0x5cu,0xc2u,0xd3u,0xacu,0x62u,0x91u,0x95u,0xe4u,0x79u,
+0xe7u,0xc8u,0x37u,0x6du,0x8du,0xd5u,0x4eu,0xa9u,0x6cu,0x56u,0xf4u,0xeau,0x65u,0x7au,0xaeu,0x08u,
+0xbau,0x78u,0x25u,0x2eu,0x1cu,0xa6u,0xb4u,0xc6u,0xe8u,0xddu,0x74u,0x1fu,0x4bu,0xbdu,0x8bu,0x8au,
+0x70u,0x3eu,0xb5u,0x66u,0x48u,0x03u,0xf6u,0x0eu,0x61u,0x35u,0x57u,0xb9u,0x86u,0xc1u,0x1du,0x9eu,
+0xe1u,0xf8u,0x98u,0x11u,0x69u,0xd9u,0x8eu,0x94u,0x9bu,0x1eu,0x87u,0xe9u,0xceu,0x55u,0x28u,0xdfu,
+0x8cu,0xa1u,0x89u,0x0du,0xbfu,0xe6u,0x42u,0x68u,0x41u,0x99u,0x2du,0x0fu,0xb0u,0x54u,0xbbu,0x16u);
+const uint AES_RCON[7]=uint[7](0x01u,0x02u,0x04u,0x08u,0x10u,0x20u,0x40u);
+
+const uint SHA_K[64]=uint[64](
+0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u);
+const uint SHA_IV[8]=uint[8](0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u);
+const uint ZERO_IPAD[8]=uint[8](0xf454deadu,0x9725214fu,0x90daf2a0u,0xdf1228eau,0x64e5750fu,0xa3924181u,0x824a932bu,0xf8e04e32u);
+const uint ZERO_OPAD[8]=uint[8](0xd385480fu,0x7abb6477u,0x37c9c538u,0x5dd82467u,0x8e043a72u,0x753434b0u,0xdeb82818u,0x361d45a6u);
+const uint HKDF_INFO[6]=uint[6](0x54554646u,0x2d435345u,0x2d484153u,0x482d4558u,0x50414e44u,0x2d563100u);
+
+const uint SEED_S0[256]=uint[256](
+0xA9u,0x85u,0xD6u,0xD3u,0x54u,0x1Du,0xACu,0x25u,0x5Du,0x43u,0x18u,0x1Eu,0x51u,0xFCu,0xCAu,0x63u,
+0x28u,0x44u,0x20u,0x9Du,0xE0u,0xE2u,0xC8u,0x17u,0xA5u,0x8Fu,0x03u,0x7Bu,0xBBu,0x13u,0xD2u,0xEEu,
+0x70u,0x8Cu,0x3Fu,0xA8u,0x32u,0xDDu,0xF6u,0x74u,0xECu,0x95u,0x0Bu,0x57u,0x5Cu,0x5Bu,0xBDu,0x01u,
+0x24u,0x1Cu,0x73u,0x98u,0x10u,0xCCu,0xF2u,0xD9u,0x2Cu,0xE7u,0x72u,0x83u,0x9Bu,0xD1u,0x86u,0xC9u,
+0x60u,0x50u,0xA3u,0xEBu,0x0Du,0xB6u,0x9Eu,0x4Fu,0xB7u,0x5Au,0xC6u,0x78u,0xA6u,0x12u,0xAFu,0xD5u,
+0x61u,0xC3u,0xB4u,0x41u,0x52u,0x7Du,0x8Du,0x08u,0x1Fu,0x99u,0x00u,0x19u,0x04u,0x53u,0xF7u,0xE1u,
+0xFDu,0x76u,0x2Fu,0x27u,0xB0u,0x8Bu,0x0Eu,0xABu,0xA2u,0x6Eu,0x93u,0x4Du,0x69u,0x7Cu,0x09u,0x0Au,
+0xBFu,0xEFu,0xF3u,0xC5u,0x87u,0x14u,0xFEu,0x64u,0xDEu,0x2Eu,0x4Bu,0x1Au,0x06u,0x21u,0x6Bu,0x66u,
+0x02u,0xF5u,0x92u,0x8Au,0x0Cu,0xB3u,0x7Eu,0xD0u,0x7Au,0x47u,0x96u,0xE5u,0x26u,0x80u,0xADu,0xDFu,
+0xA1u,0x30u,0x37u,0xAEu,0x36u,0x15u,0x22u,0x38u,0xF4u,0xA7u,0x45u,0x4Cu,0x81u,0xE9u,0x84u,0x97u,
+0x35u,0xCBu,0xCEu,0x3Cu,0x71u,0x11u,0xC7u,0x89u,0x75u,0xFBu,0xDAu,0xF8u,0x94u,0x59u,0x82u,0xC4u,
+0xFFu,0x49u,0x39u,0x67u,0xC0u,0xCFu,0xD7u,0xB8u,0x0Fu,0x8Eu,0x42u,0x23u,0x91u,0x6Cu,0xDBu,0xA4u,
+0x34u,0xF1u,0x48u,0xC2u,0x6Fu,0x3Du,0x2Du,0x40u,0xBEu,0x3Eu,0xBCu,0xC1u,0xAAu,0xBAu,0x4Eu,0x55u,
+0x3Bu,0xDCu,0x68u,0x7Fu,0x9Cu,0xD8u,0x4Au,0x56u,0x77u,0xA0u,0xEDu,0x46u,0xB5u,0x2Bu,0x65u,0xFAu,
+0xE3u,0xB9u,0xB1u,0x9Fu,0x5Eu,0xF9u,0xE6u,0xB2u,0x31u,0xEAu,0x6Du,0x5Fu,0xE4u,0xF0u,0xCDu,0x88u,
+0x16u,0x3Au,0x58u,0xD4u,0x62u,0x29u,0x07u,0x33u,0xE8u,0x1Bu,0x05u,0x79u,0x90u,0x6Au,0x2Au,0x9Au);
+const uint SEED_S1[256]=uint[256](
+0x38u,0xE8u,0x2Du,0xA6u,0xCFu,0xDEu,0xB3u,0xB8u,0xAFu,0x60u,0x55u,0xC7u,0x44u,0x6Fu,0x6Bu,0x5Bu,
+0xC3u,0x62u,0x33u,0xB5u,0x29u,0xA0u,0xE2u,0xA7u,0xD3u,0x91u,0x11u,0x06u,0x1Cu,0xBCu,0x36u,0x4Bu,
+0xEFu,0x88u,0x6Cu,0xA8u,0x17u,0xC4u,0x16u,0xF4u,0xC2u,0x45u,0xE1u,0xD6u,0x3Fu,0x3Du,0x8Eu,0x98u,
+0x28u,0x4Eu,0xF6u,0x3Eu,0xA5u,0xF9u,0x0Du,0xDFu,0xD8u,0x2Bu,0x66u,0x7Au,0x27u,0x2Fu,0xF1u,0x72u,
+0x42u,0xD4u,0x41u,0xC0u,0x73u,0x67u,0xACu,0x8Bu,0xF7u,0xADu,0x80u,0x1Fu,0xCAu,0x2Cu,0xAAu,0x34u,
+0xD2u,0x0Bu,0xEEu,0xE9u,0x5Du,0x94u,0x18u,0xF8u,0x57u,0xAEu,0x08u,0xC5u,0x13u,0xCDu,0x86u,0xB9u,
+0xFFu,0x7Du,0xC1u,0x31u,0xF5u,0x8Au,0x6Au,0xB1u,0xD1u,0x20u,0xD7u,0x02u,0x22u,0x04u,0x68u,0x71u,
+0x07u,0xDBu,0x9Du,0x99u,0x61u,0xBEu,0xE6u,0x59u,0xDDu,0x51u,0x90u,0xDCu,0x9Au,0xA3u,0xABu,0xD0u,
+0x81u,0x0Fu,0x47u,0x1Au,0xE3u,0xECu,0x8Du,0xBFu,0x96u,0x7Bu,0x5Cu,0xA2u,0xA1u,0x63u,0x23u,0x4Du,
+0xC8u,0x9Eu,0x9Cu,0x3Au,0x0Cu,0x2Eu,0xBAu,0x6Eu,0x9Fu,0x5Au,0xF2u,0x92u,0xF3u,0x49u,0x78u,0xCCu,
+0x15u,0xFBu,0x70u,0x75u,0x7Fu,0x35u,0x10u,0x03u,0x64u,0x6Du,0xC6u,0x74u,0xD5u,0xB4u,0xEAu,0x09u,
+0x76u,0x19u,0xFEu,0x40u,0x12u,0xE0u,0xBDu,0x05u,0xFAu,0x01u,0xF0u,0x2Au,0x5Eu,0xA9u,0x56u,0x43u,
+0x85u,0x14u,0x89u,0x9Bu,0xB0u,0xE5u,0x48u,0x79u,0x97u,0xFCu,0x1Eu,0x82u,0x21u,0x8Cu,0x1Bu,0x5Fu,
+0x77u,0x54u,0xB2u,0x1Du,0x25u,0x4Fu,0x00u,0x46u,0xEDu,0x58u,0x52u,0xEBu,0x7Eu,0xDAu,0xC9u,0xFDu,
+0x30u,0x95u,0x65u,0x3Cu,0xB6u,0xE4u,0xBBu,0x7Cu,0x0Eu,0x50u,0x39u,0x26u,0x32u,0x84u,0x69u,0x93u,
+0x37u,0xE7u,0x24u,0xA4u,0xCBu,0x53u,0x0Au,0x87u,0xD9u,0x4Cu,0x83u,0x8Fu,0xCEu,0x3Bu,0x4Au,0xB7u);
+const uint SEED_KC[16]=uint[16](
+0x9e3779b9u,0x3c6ef373u,0x78dde6e6u,0xf1bbcdccu,0xe3779b99u,0xc6ef3733u,0x8dde6e67u,0x1bbcdccfu,
+0x3779b99eu,0x6ef3733cu,0xdde6e678u,0xbbcdccf1u,0x779b99e3u,0xef3733c6u,0xde6e678du,0xbcdccf1bu);
+
+// ---------- Bit helpers ----------
+uint bswap32(uint x){return ((x&0xffu)<<24u)|((x&0xff00u)<<8u)|((x>>8u)&0xff00u)|(x>>24u);}
+uint ror32(uint x,uint n){return (x>>n)|(x<<(32u-n));}
+uvec2 add64(uvec2 a,uvec2 b){uint lo=a.x+b.x;return uvec2(lo,a.y+b.y+(lo<a.x?1u:0u));}
+uvec2 rol64(uvec2 v,uint n){
+    if(n==0u)return v;
+    if(n==32u)return v.yx;
+    if(n>32u){v=v.yx;n-=32u;}
+    return (v<<n)|(v.yx>>(32u-n));
+}
+// ---------- Keccak-f[1600] (subgroup register-resident) ----------
+uvec2 keccak_permute(uvec2 a,uint lane){
+    uint logical=lane%25u,x=logical%5u,y=logical/5u;
+    uint pi_source=(x+3u*y)%5u+5u*x;
+    for(uint r=0u;r<24u;r++){
+        uvec2 c=subgroupShuffle(a,x)^subgroupShuffle(a,x+5u)^
+                subgroupShuffle(a,x+10u)^subgroupShuffle(a,x+15u)^
+                subgroupShuffle(a,x+20u);
+        uvec2 d=subgroupShuffle(c,(x+4u)%5u)^rol64(subgroupShuffle(c,(x+1u)%5u),1u);
+        uvec2 rotated=rol64(a^d,rho[logical]);
+        uvec2 b=subgroupShuffle(rotated,pi_source);
+        uvec2 b1=subgroupShuffle(b,(x+1u)%5u+5u*y);
+        uvec2 b2=subgroupShuffle(b,(x+2u)%5u+5u*y);
+        a=b^((~b1)&b2);
+        if(lane==0u)a^=rc[r];
+    }
+    return a;
+}
+uint load_feistel_byte(uint rk_base,uint right_base,uint round_idx,uint half_bytes,uint i){
+    if(i<32u)return (data.w[rk_base+i/4u]>>(8u*(i%4u)))&255u;
+    if(i==32u)return round_idx;
+    uint k=i-33u;
+    return k<half_bytes?((data.w[right_base+k/4u]>>(8u*(k%4u)))&255u):0u;
+}
+uint load_padded_keccak(uint rk_base,uint right_base,uint round_idx,uint half_bytes,uint pos,uint block,uint rate,uint pad){
+    uint n=33u+half_bytes,v=0u;
+    for(uint j=0u;j<4u;j++){
+        uint i=pos+j;
+        if(i<n)v|=load_feistel_byte(rk_base,right_base,round_idx,half_bytes,i)<<(8u*j);
+        else if(i==n)v|=pad<<(8u*j);
+        if(block==n/rate&&i==block*rate+rate-1u)v^=0x80u<<(8u*j);
+    }
+    return v;
+}
+// ---------- L0: ID 30 (SHAKE128 Balanced Feistel, rate=168) ----------
+void run_shake128_feistel(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
+    uint half_bytes=unit_bytes/2u,half_words=half_bytes/4u;
+    uint left_off=0u,right_off=half_words;
+    const uint rate=168u,rate_words=21u;
+    uint in_len=33u+half_bytes,last_block=in_len/rate;
+    for(uint step=0u;step<16u;step++){
+        uint r=dir==0u?step:(15u-step);
+        uint rk_base=mat_base+r*8u;
+        uint lb=unit_base+left_off,rb=unit_base+right_off;
+        uvec2 a=uvec2(0u);
+        for(uint b=0u;b<=last_block;b++){
+            if(lane<rate_words){
+                uint pos=b*rate+lane*8u;
+                a^=uvec2(
+                    load_padded_keccak(rk_base,rb,r,half_bytes,pos,b,rate,0x1fu),
+                    load_padded_keccak(rk_base,rb,r,half_bytes,pos+4u,b,rate,0x1fu));
+            }
+            a=keccak_permute(a,lane);
+        }
+        uint out_w=0u;
+        while(out_w<half_words){
+            if(lane<rate_words){
+                uint w0=out_w+lane*2u;
+                if(w0<half_words)data.w[lb+w0]^=a.x;
+                if(w0+1u<half_words)data.w[lb+w0+1u]^=a.y;
+            }
+            out_w+=rate_words*2u;
+            if(out_w<half_words)a=keccak_permute(a,lane);
+        }
+        memoryBarrierBuffer(); barrier();
+        if(step!=15u){uint t=left_off;left_off=right_off;right_off=t;}
+    }
+    for(uint i=lane;i<half_words;i+=WG_SIZE){
+        uint t=data.w[unit_base+i];
+        data.w[unit_base+i]=data.w[unit_base+half_words+i];
+        data.w[unit_base+half_words+i]=t;
+    }
+    memoryBarrierBuffer(); barrier();
+}
+
+// ---------- AES-256 helpers ----------
+uint xtime(uint x){return ((x<<1u)^(((x>>7u)&1u)*0x1bu))&0xffu;}
+uint sub_word_le(uint w){
+    return AES_SBOX[w&0xffu]|(AES_SBOX[(w>>8u)&0xffu]<<8u)|
+           (AES_SBOX[(w>>16u)&0xffu]<<16u)|(AES_SBOX[(w>>24u)&0xffu]<<24u);
+}
+uint mix_col(uint col){
+    uint s0=col&0xffu,s1=(col>>8u)&0xffu,s2=(col>>16u)&0xffu,s3=(col>>24u)&0xffu;
+    uint t=s0^s1^s2^s3;
+    return (s0^t^xtime(s0^s1))|((s1^t^xtime(s1^s2))<<8u)|((s2^t^xtime(s2^s3))<<16u)|((s3^t^xtime(s3^s0))<<24u);
+}
+void aes256_expand_sh(uint rk_base){
+    for(uint i=0u;i<8u;i++)sh_sk[i]=data.w[rk_base+i];
+    for(uint i=8u;i<60u;i++){
+        uint t=sh_sk[i-1u];
+        if((i&7u)==0u)t=sub_word_le((t>>8u)|(t<<24u))^AES_RCON[(i/8u)-1u];
+        else if((i&7u)==4u)t=sub_word_le(t);
+        sh_sk[i]=sh_sk[i-8u]^t;
+    }
+}
+void aes256_encrypt_sh(inout uint c0,inout uint c1,inout uint c2,inout uint c3){
+    c0^=sh_sk[0];c1^=sh_sk[1];c2^=sh_sk[2];c3^=sh_sk[3];
+    for(uint r=1u;r<=14u;r++){
+        uint n0=AES_SBOX[c0&0xffu]|(AES_SBOX[(c1>>8u)&0xffu]<<8u)|(AES_SBOX[(c2>>16u)&0xffu]<<16u)|(AES_SBOX[(c3>>24u)&0xffu]<<24u);
+        uint n1=AES_SBOX[c1&0xffu]|(AES_SBOX[(c2>>8u)&0xffu]<<8u)|(AES_SBOX[(c3>>16u)&0xffu]<<16u)|(AES_SBOX[(c0>>24u)&0xffu]<<24u);
+        uint n2=AES_SBOX[c2&0xffu]|(AES_SBOX[(c3>>8u)&0xffu]<<8u)|(AES_SBOX[(c0>>16u)&0xffu]<<16u)|(AES_SBOX[(c1>>24u)&0xffu]<<24u);
+        uint n3=AES_SBOX[c3&0xffu]|(AES_SBOX[(c0>>8u)&0xffu]<<8u)|(AES_SBOX[(c1>>16u)&0xffu]<<16u)|(AES_SBOX[(c2>>24u)&0xffu]<<24u);
+        if(r<14u){n0=mix_col(n0);n1=mix_col(n1);n2=mix_col(n2);n3=mix_col(n3);}
+        uint k=r*4u;
+        c0=n0^sh_sk[k];c1=n1^sh_sk[k+1u];c2=n2^sh_sk[k+2u];c3=n3^sh_sk[k+3u];
+    }
+}
+
+// ---------- L1: ID 220 (AES-256 Balanced Feistel) ----------
+void run_aes256_feistel(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
+    uint half_words=unit_bytes/8u,blocks=half_words/4u;
+    uint mask_base=mat_base+128u;
+    uint left_off=0u,right_off=half_words;
+    for(uint step=0u;step<16u;step++){
+        uint r=dir==0u?step:(15u-step);
+        if(lane==0u)aes256_expand_sh(mat_base+r*8u);
+        barrier();
+        uint mb=mask_base+r*half_words;
+        uint lb=unit_base+left_off,rb=unit_base+right_off;
+        for(uint b=lane;b<blocks;b+=WG_SIZE){
+            uint wo=b*4u;
+            uint c0=data.w[rb+wo]^data.w[mb+wo];
+            uint c1=data.w[rb+wo+1u]^data.w[mb+wo+1u];
+            uint c2=data.w[rb+wo+2u]^data.w[mb+wo+2u];
+            uint c3=data.w[rb+wo+3u]^data.w[mb+wo+3u];
+            aes256_encrypt_sh(c0,c1,c2,c3);
+            data.w[lb+wo]^=c0; data.w[lb+wo+1u]^=c1; data.w[lb+wo+2u]^=c2; data.w[lb+wo+3u]^=c3;
+        }
+        memoryBarrierBuffer(); barrier();
+        if(step!=15u){uint t=left_off;left_off=right_off;right_off=t;}
+    }
+    for(uint i=lane;i<half_words;i+=WG_SIZE){
+        uint t=data.w[unit_base+i];
+        data.w[unit_base+i]=data.w[unit_base+half_words+i];
+        data.w[unit_base+half_words+i]=t;
+    }
+    memoryBarrierBuffer(); barrier();
+}
+
+// ---------- L2: ID 179 (AES-256 CTR Full-Unit) ----------
+void run_aes256_ctr(uint mat_base,uint unit_base,uint unit_words,uint lane){
+    if(lane==0u)aes256_expand_sh(mat_base);
+    barrier();
+    uint ctr_base=mat_base+8u,blocks=unit_words/4u;
+    for(uint b=lane;b<blocks;b+=WG_SIZE){
+        uint wo=b*4u;
+        uint c0=data.w[ctr_base+wo],c1=data.w[ctr_base+wo+1u],c2=data.w[ctr_base+wo+2u],c3=data.w[ctr_base+wo+3u];
+        aes256_encrypt_sh(c0,c1,c2,c3);
+        data.w[unit_base+wo]^=c0; data.w[unit_base+wo+1u]^=c1;
+        data.w[unit_base+wo+2u]^=c2; data.w[unit_base+wo+3u]^=c3;
+    }
+    memoryBarrierBuffer(); barrier();
+}
+
+// ---------- SHA-256 + HKDF-SHA256 helpers ----------
+uint small0(uint x){return ror32(x,7u)^ror32(x,18u)^(x>>3u);}
+uint small1(uint x){return ror32(x,17u)^ror32(x,19u)^(x>>10u);}
+uint big0(uint x){return ror32(x,2u)^ror32(x,13u)^ror32(x,22u);}
+uint big1(uint x){return ror32(x,6u)^ror32(x,11u)^ror32(x,25u);}
+
+#define SSTEP(W,KR) { uint t1=z+big1(e)+((e&f)^((~e)&g0))+(KR)+(W); uint t2=big0(a)+((a&b)^(a&c)^(b&c)); z=g0;g0=f;f=e;e=d+t1;d=c;c=b;b=a;a=t1+t2; }
+void sha256_compress(inout uint h[8],uint w[16]){
+    uint a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g0=h[6],z=h[7];
+    for(uint g=0u;g<4u;g++){
+        if(g!=0u)w[0]+=small0(w[1])+w[9]+small1(w[14]); SSTEP(w[0],SHA_K[g*16u+0u]);
+        if(g!=0u)w[1]+=small0(w[2])+w[10]+small1(w[15]); SSTEP(w[1],SHA_K[g*16u+1u]);
+        if(g!=0u)w[2]+=small0(w[3])+w[11]+small1(w[0]); SSTEP(w[2],SHA_K[g*16u+2u]);
+        if(g!=0u)w[3]+=small0(w[4])+w[12]+small1(w[1]); SSTEP(w[3],SHA_K[g*16u+3u]);
+        if(g!=0u)w[4]+=small0(w[5])+w[13]+small1(w[2]); SSTEP(w[4],SHA_K[g*16u+4u]);
+        if(g!=0u)w[5]+=small0(w[6])+w[14]+small1(w[3]); SSTEP(w[5],SHA_K[g*16u+5u]);
+        if(g!=0u)w[6]+=small0(w[7])+w[15]+small1(w[4]); SSTEP(w[6],SHA_K[g*16u+6u]);
+        if(g!=0u)w[7]+=small0(w[8])+w[0]+small1(w[5]); SSTEP(w[7],SHA_K[g*16u+7u]);
+        if(g!=0u)w[8]+=small0(w[9])+w[1]+small1(w[6]); SSTEP(w[8],SHA_K[g*16u+8u]);
+        if(g!=0u)w[9]+=small0(w[10])+w[2]+small1(w[7]); SSTEP(w[9],SHA_K[g*16u+9u]);
+        if(g!=0u)w[10]+=small0(w[11])+w[3]+small1(w[8]); SSTEP(w[10],SHA_K[g*16u+10u]);
+        if(g!=0u)w[11]+=small0(w[12])+w[4]+small1(w[9]); SSTEP(w[11],SHA_K[g*16u+11u]);
+        if(g!=0u)w[12]+=small0(w[13])+w[5]+small1(w[10]); SSTEP(w[12],SHA_K[g*16u+12u]);
+        if(g!=0u)w[13]+=small0(w[14])+w[6]+small1(w[11]); SSTEP(w[13],SHA_K[g*16u+13u]);
+        if(g!=0u)w[14]+=small0(w[15])+w[7]+small1(w[12]); SSTEP(w[14],SHA_K[g*16u+14u]);
+        if(g!=0u)w[15]+=small0(w[0])+w[8]+small1(w[13]); SSTEP(w[15],SHA_K[g*16u+15u]);
+    }
+    h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g0;h[7]+=z;
+}
+#undef SSTEP
+
+void hkdf_expand_xor(uint dig[16],bool is_64b,uint left_base,uint half_bytes){
+    uint st[8]=ZERO_IPAD,blk[16];
+    if(!is_64b){
+        for(uint i=0u;i<8u;i++)blk[i]=dig[i];
+        blk[8]=0x80000000u; for(uint i=9u;i<15u;i++)blk[i]=0u; blk[15]=768u;
+        sha256_compress(st,blk);
+    }else{
+        for(uint i=0u;i<16u;i++)blk[i]=dig[i];
+        sha256_compress(st,blk);
+        blk[0]=0x80000000u; for(uint i=1u;i<15u;i++)blk[i]=0u; blk[15]=1024u;
+        sha256_compress(st,blk);
+    }
+    uint prk[8]=ZERO_OPAD;
+    for(uint i=0u;i<8u;i++)blk[i]=st[i];
+    blk[8]=0x80000000u; for(uint i=9u;i<15u;i++)blk[i]=0u; blk[15]=768u;
+    sha256_compress(prk,blk);
+
+    uint ipad_st[8]=SHA_IV,opad_st[8]=SHA_IV;
+    for(uint i=0u;i<8u;i++)blk[i]=prk[i]^0x36363636u;
+    for(uint i=8u;i<16u;i++)blk[i]=0x36363636u;
+    sha256_compress(ipad_st,blk);
+    for(uint i=0u;i<8u;i++)blk[i]=prk[i]^0x5c5c5c5cu;
+    for(uint i=8u;i<16u;i++)blk[i]=0x5c5c5c5cu;
+    sha256_compress(opad_st,blk);
+
+    uint n_blocks=half_bytes/32u,prev_t[8];
+    for(uint ctr=1u;ctr<=n_blocks;ctr++){
+        st=ipad_st;
+        if(ctr==1u){
+            for(uint i=0u;i<6u;i++)blk[i]=HKDF_INFO[i];
+            blk[6]=(ctr<<24u)|0x00800000u;
+            for(uint i=7u;i<15u;i++)blk[i]=0u; blk[15]=712u;
+            sha256_compress(st,blk);
+        }else{
+            for(uint i=0u;i<8u;i++)blk[i]=prev_t[i];
+            for(uint i=0u;i<6u;i++)blk[8u+i]=HKDF_INFO[i];
+            blk[14]=(ctr<<24u)|0x00800000u; blk[15]=0u;
+            sha256_compress(st,blk);
+            for(uint i=0u;i<15u;i++)blk[i]=0u; blk[15]=968u;
+            sha256_compress(st,blk);
+        }
+        prev_t=opad_st;
+        for(uint i=0u;i<8u;i++)blk[i]=st[i];
+        blk[8]=0x80000000u; for(uint i=9u;i<15u;i++)blk[i]=0u; blk[15]=768u;
+        sha256_compress(prev_t,blk);
+        uint out_off=left_base+(ctr-1u)*8u;
+        for(uint i=0u;i<8u;i++)data.w[out_off+i]^=bswap32(prev_t[i]);
+    }
+}
+
+// ---------- L3: ID 164 (SHA3-512 rate=72 + HKDF-SHA256 Balanced Feistel) ----------
+void run_sha3_512_hkdf(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
+    uint half_bytes=unit_bytes/2u,half_words=half_bytes/4u;
+    uint left_off=0u,right_off=half_words;
+    const uint rate=72u,rate_words=9u;
+    uint in_len=33u+half_bytes,last_block=in_len/rate;
+    for(uint step=0u;step<16u;step++){
+        uint r=dir==0u?step:(15u-step);
+        uint rk_base=mat_base+r*8u;
+        uint lb=unit_base+left_off,rb=unit_base+right_off;
+        uvec2 a=uvec2(0u);
+        for(uint b=0u;b<=last_block;b++){
+            if(lane<rate_words){
+                uint pos=b*rate+lane*8u;
+                a^=uvec2(
+                    load_padded_keccak(rk_base,rb,r,half_bytes,pos,b,rate,0x06u),
+                    load_padded_keccak(rk_base,rb,r,half_bytes,pos+4u,b,rate,0x06u));
+            }
+            a=keccak_permute(a,lane);
+        }
+        uint dig[16];
+        for(uint i=0u;i<8u;i++){
+            uvec2 wv=subgroupShuffle(a,i);
+            dig[i*2u]=bswap32(wv.x);
+            dig[i*2u+1u]=bswap32(wv.y);
+        }
+        if(lane==0u)hkdf_expand_xor(dig,true,lb,half_bytes);
+        memoryBarrierBuffer(); barrier();
+        if(step!=15u){uint t=left_off;left_off=right_off;right_off=t;}
+    }
+    for(uint i=lane;i<half_words;i+=WG_SIZE){
+        uint t=data.w[unit_base+i];
+        data.w[unit_base+i]=data.w[unit_base+half_words+i];
+        data.w[unit_base+half_words+i]=t;
+    }
+    memoryBarrierBuffer(); barrier();
+}
+
+// ---------- L4: ID 39 (Threefish-512 Wide-Block Feistel) ----------
+void tf_mix(inout uvec2 a,inout uvec2 b,uint n){a=add64(a,b);b=rol64(b,n)^a;}
+uvec2 tf_key_at(uvec2 k[9],uint q,uint offset){
+    uint index=q+offset;
+    if(index>=9u)index-=9u;
+    return k[index];
+}
+void tf_inject(inout uvec2 x[8],uvec2 k[9],uvec2 t[3],uint s){
+    uint q=s<9u?s:s-9u;
+    x[0]=add64(x[0],tf_key_at(k,q,0u));
+    x[1]=add64(x[1],tf_key_at(k,q,1u));
+    x[2]=add64(x[2],tf_key_at(k,q,2u));
+    x[3]=add64(x[3],tf_key_at(k,q,3u));
+    x[4]=add64(x[4],tf_key_at(k,q,4u));
+    x[5]=add64(x[5],tf_key_at(k,q,5u));
+    x[6]=add64(x[6],tf_key_at(k,q,6u));
+    x[7]=add64(x[7],tf_key_at(k,q,7u));
+    uint tq=s%3u;
+    x[5]=add64(x[5],t[tq]);
+    x[6]=add64(x[6],t[tq==2u?0u:tq+1u]);
+    x[7]=add64(x[7],uvec2(s,0u));
+}
+void threefish512_enc(inout uvec2 x[8],uvec2 k[9],uvec2 t[3]){
+    for(uint g=0u;g<9u;g++){
+        tf_inject(x,k,t,g*2u);
+        tf_mix(x[0],x[1],46u);tf_mix(x[2],x[3],36u);tf_mix(x[4],x[5],19u);tf_mix(x[6],x[7],37u);
+        tf_mix(x[2],x[1],33u);tf_mix(x[4],x[7],27u);tf_mix(x[6],x[5],14u);tf_mix(x[0],x[3],42u);
+        tf_mix(x[4],x[1],17u);tf_mix(x[6],x[3],49u);tf_mix(x[0],x[5],36u);tf_mix(x[2],x[7],39u);
+        tf_mix(x[6],x[1],44u);tf_mix(x[0],x[7],9u); tf_mix(x[2],x[5],54u);tf_mix(x[4],x[3],56u);
+        tf_inject(x,k,t,g*2u+1u);
+        tf_mix(x[0],x[1],39u);tf_mix(x[2],x[3],30u);tf_mix(x[4],x[5],34u);tf_mix(x[6],x[7],24u);
+        tf_mix(x[2],x[1],13u);tf_mix(x[4],x[7],50u);tf_mix(x[6],x[5],10u);tf_mix(x[0],x[3],17u);
+        tf_mix(x[4],x[1],25u);tf_mix(x[6],x[3],29u);tf_mix(x[0],x[5],39u);tf_mix(x[2],x[7],43u);
+        tf_mix(x[6],x[1],8u); tf_mix(x[0],x[7],35u);tf_mix(x[2],x[5],56u);tf_mix(x[4],x[3],22u);
+    }
+    tf_inject(x,k,t,18u);
+}
+void run_threefish_wideblock(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
+    uint half_bytes=unit_bytes/2u,half_words=half_bytes/4u,nblocks=half_bytes/64u;
+    uint per_round_mat=16u+8u*nblocks;
+    uint left_off=0u,right_off=half_words;
+    for(uint step=0u;step<16u;step++){
+        uint r=dir==0u?step:(15u-step);
+        uint rbase=mat_base+r*per_round_mat;
+        uint tw_in_base=rbase+16u,tw_out_base=tw_in_base+4u*nblocks;
+        uint lb=unit_base+left_off,rb=unit_base+right_off;
+        uvec2 k[9];
+        uvec2 kp=uvec2(0xa9fc1a22u,0x1bd11bdau);
+        for(uint i=0u;i<8u;i++){
+            k[i]=uvec2(data.w[rbase+i*2u],data.w[rbase+i*2u+1u]);
+            kp^=k[i];
+        }
+        k[8]=kp;
+        if(lane==0u){
+            uvec2 st[8];
+            for(uint i=0u;i<8u;i++)st[i]=uvec2(0u);
+            for(uint idx=0u;idx<nblocks;idx++){
+                uint boff=rb+idx*16u;
+                for(uint i=0u;i<8u;i++)st[i]^=uvec2(data.w[boff+i*2u],data.w[boff+i*2u+1u]);
+                uvec2 t[3];
+                uint toff=tw_in_base+idx*4u;
+                t[0]=uvec2(data.w[toff],data.w[toff+1u]);
+                t[1]=uvec2(data.w[toff+2u],data.w[toff+3u]);
+                t[2]=t[0]^t[1];
+                threefish512_enc(st,k,t);
+            }
+            for(uint i=0u;i<8u;i++){sh_buf[i*2u]=st[i].x;sh_buf[i*2u+1u]=st[i].y;}
+        }
+        barrier();
+        if(lane<nblocks){
+            uvec2 st[8];
+            for(uint i=0u;i<8u;i++)st[i]=uvec2(sh_buf[i*2u],sh_buf[i*2u+1u]);
+            st[7].y^=lane;
+            uvec2 t[3];
+            uint toff=tw_out_base+lane*4u;
+            t[0]=uvec2(data.w[toff],data.w[toff+1u]);
+            t[1]=uvec2(data.w[toff+2u],data.w[toff+3u]);
+            t[2]=t[0]^t[1];
+            threefish512_enc(st,k,t);
+            uint loff=lb+lane*16u;
+            for(uint i=0u;i<8u;i++){
+                data.w[loff+i*2u]^=st[i].x;
+                data.w[loff+i*2u+1u]^=st[i].y;
+            }
+        }
+        memoryBarrierBuffer(); barrier();
+        if(step!=15u){uint t=left_off;left_off=right_off;right_off=t;}
+    }
+    for(uint i=lane;i<half_words;i+=WG_SIZE){
+        uint t=data.w[unit_base+i];
+        data.w[unit_base+i]=data.w[unit_base+half_words+i];
+        data.w[unit_base+half_words+i]=t;
+    }
+    memoryBarrierBuffer(); barrier();
+}
+
+// ---------- L5: ID 123 (SHA-256 + HKDF-SHA256 Hash-XOF Feistel) ----------
+void run_sha256_hkdf(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
+    uint half_bytes=unit_bytes/2u,half_words=half_bytes/4u;
+    uint left_off=0u,right_off=half_words;
+    uint in_len=33u+half_bytes,n_full=in_len/64u,rem=in_len%64u;
+    for(uint step=0u;step<16u;step++){
+        uint r=dir==0u?step:(15u-step);
+        uint rk_base=mat_base+r*8u;
+        uint lb=unit_base+left_off,rb=unit_base+right_off;
+        if(lane==0u){
+            uint h[8]=SHA_IV,blk[16];
+            for(uint b=0u;b<n_full;b++){
+                uint pos=b*64u;
+                for(uint wi=0u;wi<16u;wi++){
+                    uint o=pos+wi*4u;
+                    blk[wi]=(load_feistel_byte(rk_base,rb,r,half_bytes,o)<<24u)|
+                            (load_feistel_byte(rk_base,rb,r,half_bytes,o+1u)<<16u)|
+                            (load_feistel_byte(rk_base,rb,r,half_bytes,o+2u)<<8u)|
+                            load_feistel_byte(rk_base,rb,r,half_bytes,o+3u);
+                }
+                sha256_compress(h,blk);
+            }
+            for(uint wi=0u;wi<16u;wi++)blk[wi]=0u;
+            uint base_rem=n_full*64u;
+            for(uint i=0u;i<rem;i++){
+                uint bv=load_feistel_byte(rk_base,rb,r,half_bytes,base_rem+i);
+                blk[i/4u]|=bv<<(24u-8u*(i%4u));
+            }
+            blk[rem/4u]|=0x80u<<(24u-8u*(rem%4u));
+            if(rem>=56u){
+                sha256_compress(h,blk);
+                for(uint wi=0u;wi<16u;wi++)blk[wi]=0u;
+            }
+            blk[15]=in_len*8u;
+            sha256_compress(h,blk);
+            uint dig[16];
+            for(uint i=0u;i<8u;i++)dig[i]=h[i];
+            for(uint i=8u;i<16u;i++)dig[i]=0u;
+            hkdf_expand_xor(dig,false,lb,half_bytes);
+        }
+        memoryBarrierBuffer(); barrier();
+        if(step!=15u){uint t=left_off;left_off=right_off;right_off=t;}
+    }
+    for(uint i=lane;i<half_words;i+=WG_SIZE){
+        uint t=data.w[unit_base+i];
+        data.w[unit_base+i]=data.w[unit_base+half_words+i];
+        data.w[unit_base+half_words+i]=t;
+    }
+    memoryBarrierBuffer(); barrier();
+}
+
+// ---------- L6: ID 135 (SEED-128 + Benes/Waksman Structural Hybrid) ----------
+uint seed_g(uint x){
+    uint a0=SEED_S0[x&0xFFu],a1=SEED_S1[(x>>8u)&0xFFu],a2=SEED_S0[(x>>16u)&0xFFu],a3=SEED_S1[(x>>24u)&0xFFu];
+    uint b0=(a0&0xFCu)^(a1&0xF3u)^(a2&0xCFu)^(a3&0x3Fu);
+    uint b1=(a0&0xF3u)^(a1&0xCFu)^(a2&0x3Fu)^(a3&0xFCu);
+    uint b2=(a0&0xCFu)^(a1&0x3Fu)^(a2&0xFCu)^(a3&0xF3u);
+    uint b3=(a0&0x3Fu)^(a1&0xFCu)^(a2&0xF3u)^(a3&0xCFu);
+    return b0|(b1<<8u)|(b2<<16u)|(b3<<24u);
+}
+void seed_round_f(uint r0,uint r1,uint k0,uint k1,out uint f0,out uint f1){
+    uint t0=r0^k0,t1=r1^k1;
+    t1^=t0; t1=seed_g(t1); t0+=t1; t0=seed_g(t0); t1+=t0; t1=seed_g(t1); t0+=t1;
+    f0=t0; f1=t1;
+}
+void seed_expand_sh(uint rk_off){
+    uint k0=bswap32(data.w[rk_off]),k1=bswap32(data.w[rk_off+1u]),k2=bswap32(data.w[rk_off+2u]),k3=bswap32(data.w[rk_off+3u]);
+    for(uint i=0u;i<16u;i++){
+        sh_sk[2u*i]=seed_g(k0+k2-SEED_KC[i]);
+        sh_sk[2u*i+1u]=seed_g(k1-k3+SEED_KC[i]);
+        if((i&1u)==0u){uint nk0=(k0>>8u)|(k1<<24u);k1=(k1>>8u)|(k0<<24u);k0=nk0;}
+        else{uint nk2=(k2<<8u)|(k3>>24u);k3=(k3<<8u)|(k2>>24u);k2=nk2;}
+    }
+}
+void seed_enc_block(inout uint w0,inout uint w1,inout uint w2,inout uint w3){
+    uint l0=bswap32(w0),l1=bswap32(w1),r0=bswap32(w2),r1=bswap32(w3);
+    for(uint i=0u;i<16u;i++){
+        uint f0,f1; seed_round_f(r0,r1,sh_sk[2u*i],sh_sk[2u*i+1u],f0,f1);
+        uint nl0=r0,nl1=r1; r0=l0^f0; r1=l1^f1; l0=nl0; l1=nl1;
+    }
+    w0=bswap32(r0); w1=bswap32(r1); w2=bswap32(l0); w3=bswap32(l1);
+}
+void seed_dec_block(inout uint w0,inout uint w1,inout uint w2,inout uint w3){
+    uint r0=bswap32(w0),r1=bswap32(w1),l0=bswap32(w2),l1=bswap32(w3);
+    for(uint s=0u;s<16u;s++){
+        uint i=15u-s,f0,f1; seed_round_f(l0,l1,sh_sk[2u*i],sh_sk[2u*i+1u],f0,f1);
+        uint pr0=l0,pr1=l1; l0=r0^f0; l1=r1^f1; r0=pr0; r1=pr1;
+    }
+    w0=bswap32(l0); w1=bswap32(l1); w2=bswap32(r0); w3=bswap32(r1);
+}
+void run_seed_benes(uint mat_base,uint unit_base,uint unit_words,uint dir,uint lane){
+    uint n_records=unit_words>>2u;
+    if(dir==0u){
+        for(uint r=0u;r<4u;r++){
+            if(lane==0u)seed_expand_sh(mat_base+r*4u);
+            barrier();
+            for(uint rec=lane;rec<n_records;rec+=WG_SIZE){
+                uint off=unit_base+rec*4u;
+                uint w0=data.w[off],w1=data.w[off+1u],w2=data.w[off+2u],w3=data.w[off+3u];
+                seed_enc_block(w0,w1,w2,w3);
+                uint so=rec*4u;
+                sh_buf[so]=w0; sh_buf[so+1u]=w1; sh_buf[so+2u]=w2; sh_buf[so+3u]=w3;
+            }
+            barrier();
+            uint mb=mat_base+16u+r*n_records;
+            for(uint rec=lane;rec<n_records;rec+=WG_SIZE){
+                uint so=data.w[mb+rec]*4u,doff=unit_base+rec*4u;
+                data.w[doff]=sh_buf[so]; data.w[doff+1u]=sh_buf[so+1u];
+                data.w[doff+2u]=sh_buf[so+2u]; data.w[doff+3u]=sh_buf[so+3u];
+            }
+            memoryBarrierBuffer(); barrier();
+        }
+    }else{
+        for(uint s=0u;s<4u;s++){
+            uint r=3u-s;
+            if(lane==0u)seed_expand_sh(mat_base+r*4u);
+            for(uint rec=lane;rec<n_records;rec+=WG_SIZE){
+                uint doff=unit_base+rec*4u,so=rec*4u;
+                sh_buf[so]=data.w[doff]; sh_buf[so+1u]=data.w[doff+1u];
+                sh_buf[so+2u]=data.w[doff+2u]; sh_buf[so+3u]=data.w[doff+3u];
+            }
+            barrier();
+            uint ib=mat_base+16u+4u*n_records+r*n_records;
+            for(uint rec=lane;rec<n_records;rec+=WG_SIZE){
+                uint so=data.w[ib+rec]*4u;
+                uint w0=sh_buf[so],w1=sh_buf[so+1u],w2=sh_buf[so+2u],w3=sh_buf[so+3u];
+                seed_dec_block(w0,w1,w2,w3);
+                uint doff=unit_base+rec*4u;
+                data.w[doff]=w0; data.w[doff+1u]=w1; data.w[doff+2u]=w2; data.w[doff+3u]=w3;
+            }
+            memoryBarrierBuffer(); barrier();
+        }
+    }
+}
+
+// ---------- L7: ID 169 (X25519 ECC-Material Feistel, point_len=32) ----------
+uint load_ecc_byte(uint pt_base,uint right_base,uint r,uint half_bytes,uint i){
+    if(i<24u)return (ECC_PREFIX[i/4u]>>(8u*(i%4u)))&255u;
+    if(i<56u){uint p=i-24u;return (data.w[pt_base+p/4u]>>(8u*(p%4u)))&255u;}
+    if(i==56u)return r;
+    uint k=i-57u;
+    return k<half_bytes?((data.w[right_base+k/4u]>>(8u*(k%4u)))&255u):0u;
+}
+uint load_ecc_padded(uint pt_base,uint right_base,uint r,uint half_bytes,uint pos,uint block){
+    const uint rate=136u;
+    uint n=57u+half_bytes,v=0u;
+    for(uint j=0u;j<4u;j++){
+        uint i=pos+j;
+        if(i<n)v|=load_ecc_byte(pt_base,right_base,r,half_bytes,i)<<(8u*j);
+        else if(i==n)v|=0x1fu<<(8u*j);
+        if(block==n/rate&&i==block*rate+rate-1u)v^=0x80u<<(8u*j);
+    }
+    return v;
+}
+void run_ecc_x25519(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
+    uint half_bytes=unit_bytes/2u,half_words=half_bytes/4u;
+    uint left_off=0u,right_off=half_words;
+    const uint rate=136u,rate_words=17u;
+    uint n=57u+half_bytes,last_block=n/rate;
+    for(uint step=0u;step<16u;step++){
+        uint r=dir==0u?step:(15u-step);
+        uint lb=unit_base+left_off,rb=unit_base+right_off;
+        uvec2 a=uvec2(0u);
+        for(uint b=0u;b<=last_block;b++){
+            if(lane<rate_words){
+                uint pos=b*rate+lane*8u;
+                a^=uvec2(
+                    load_ecc_padded(mat_base,rb,r,half_bytes,pos,b),
+                    load_ecc_padded(mat_base,rb,r,half_bytes,pos+4u,b));
+            }
+            a=keccak_permute(a,lane);
+        }
+        uint out_w=0u;
+        while(out_w<half_words){
+            if(lane<rate_words){
+                uint w0=out_w+lane*2u;
+                if(w0<half_words)data.w[lb+w0]^=a.x;
+                if(w0+1u<half_words)data.w[lb+w0+1u]^=a.y;
+            }
+            out_w+=rate_words*2u;
+            if(out_w<half_words)a=keccak_permute(a,lane);
+        }
+        memoryBarrierBuffer(); barrier();
+        if(step!=15u){uint t=left_off;left_off=right_off;right_off=t;}
+    }
+    for(uint i=lane;i<half_words;i+=WG_SIZE){
+        uint t=data.w[unit_base+i];
+        data.w[unit_base+i]=data.w[unit_base+half_words+i];
+        data.w[unit_base+half_words+i]=t;
+    }
+    memoryBarrierBuffer(); barrier();
+}
+
+void main(){
+    if(gl_SubgroupID!=0u||gl_SubgroupSize<32u)return;
+    if((subgroupBallot(true).x&0x01ffffffu)!=0x01ffffffu)return;
+    uint lane=gl_LocalInvocationID.x;
+    uint id=gl_WorkGroupID.x;
+    uint length=uint(data.w.length());
+    if(length<4u)return;
+    uint count=data.w[0],unit_bytes=data.w[1],direction=data.w[3];
+    if((unit_bytes!=1280u&&unit_bytes!=4096u)||direction>1u||id>=count)return;
+
+    uint unit_words=unit_bytes/4u,half_words=unit_words/2u;
+    uint nblocks64=(unit_bytes/2u)/64u;
+    uint nrecords16=unit_words/4u;
+
+    uint m0=0u;                                 // ID  30: 128w
+    uint m1=m0+128u;                            // ID 220: 128 + 16*half_words
+    uint m2=m1+128u+16u*half_words;             // ID 179: 8 + unit_words
+    uint m3=m2+8u+unit_words;                   // ID 164: 128w
+    uint m4=m3+128u;                            // ID  39: 16*(16 + 8*nblocks64)
+    uint m5=m4+16u*(16u+8u*nblocks64);          // ID 123: 128w
+    uint m6=m5+128u;                            // ID 135: 16 + 8*nrecords16
+    uint m7=m6+16u+8u*nrecords16;               // ID 169: 36w
+    uint mat_words=m7+36u;
+    uint stride=mat_words+unit_words;
+    if(count>(length-4u)/stride)return;
+
+    uint base=4u+id*stride;
+    uint unit_base=base+mat_words;
+
+    for(uint step=0u;step<8u;step++){
+        uint li=direction==0u?step:(7u-step);
+        if(li==0u)      run_shake128_feistel(base+m0,unit_base,unit_bytes,direction,lane);
+        else if(li==1u) run_aes256_feistel(base+m1,unit_base,unit_bytes,direction,lane);
+        else if(li==2u) run_aes256_ctr(base+m2,unit_base,unit_words,lane);
+        else if(li==3u) run_sha3_512_hkdf(base+m3,unit_base,unit_bytes,direction,lane);
+        else if(li==4u) run_threefish_wideblock(base+m4,unit_base,unit_bytes,direction,lane);
+        else if(li==5u) run_sha256_hkdf(base+m5,unit_base,unit_bytes,direction,lane);
+        else if(li==6u) run_seed_benes(base+m6,unit_base,unit_words,direction,lane);
+        else            run_ecc_x25519(base+m7,unit_base,unit_bytes,direction,lane);
+    }
+
+    // Zeroize LDS before exit
+    for(uint i=lane;i<60u;i+=WG_SIZE)sh_sk[i]=0u;
+    for(uint i=lane;i<unit_words;i+=WG_SIZE)sh_buf[i]=0u;
+}
