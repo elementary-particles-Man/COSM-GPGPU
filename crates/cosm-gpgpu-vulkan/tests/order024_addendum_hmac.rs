@@ -10,7 +10,7 @@ use cosm_gpgpu_core::prepared_sha256::{
 };
 use cosm_gpgpu_core::resident_chain::{Direction, ResidentPlan, UnitKind, UnitPlan};
 use cosm_gpgpu_core::shared_hmac::{SharedHmacDispatch, SharedHmacSplitDispatch, SharedJob};
-use cosm_gpgpu_vulkan::resident_chain::{self, BoundDispatch};
+use cosm_gpgpu_vulkan::resident_chain::{self, BoundDispatch, ReadyBoundDispatch};
 use std::ffi::CString;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -1432,6 +1432,73 @@ unsafe fn submit_resident_chain(
     Ok(())
 }
 
+unsafe fn submit_resident_chain_ready(
+    gpu: &Gpu,
+    kernel: &Kernel,
+    slot: &ResidentChainSlot,
+    plan: &ResidentPlan,
+    active_window: usize,
+    queue: vk::Queue,
+) -> Result<(), Box<dyn std::error::Error>> {
+    gpu.device.reset_fences(&[slot.fence])?;
+    gpu.device
+        .reset_command_buffer(slot.command, vk::CommandBufferResetFlags::empty())?;
+    gpu.device
+        .begin_command_buffer(slot.command, &vk::CommandBufferBeginInfo::builder())?;
+    gpu.device.cmd_reset_query_pool(slot.command, slot.query_pool, 0, 2);
+    gpu.device.cmd_write_timestamp(
+        slot.command,
+        vk::PipelineStageFlags::TOP_OF_PIPE,
+        slot.query_pool,
+        0,
+    );
+    let schedule = resident_chain::prepare_ready(
+        plan,
+        active_window,
+        1,
+        |item, _index_offset| {
+            let source_buffer = if item.step % 2 == 0 {
+                slot.state_a_buffer
+            } else {
+                slot.state_b_buffer
+            };
+            let destination_buffer = if item.step % 2 == 0 {
+                slot.state_b_buffer
+            } else {
+                slot.state_a_buffer
+            };
+            Some(ReadyBoundDispatch {
+                pipeline: kernel.pipeline,
+                layout: kernel.layout,
+                descriptors: slot.descriptor_sets[item.step as usize],
+                groups_x: 1,
+                source_buffer,
+                destination_buffer,
+                state_offset_bytes: u64::from(item.unit_index) * 8 * 4,
+                state_range_bytes: 8 * 4,
+            })
+        },
+    )
+    .map_err(|error| format!("ORDER034 ready schedule failed: {error:?}"))?;
+    resident_chain::record_ready(&gpu.device, slot.command, plan, &schedule)
+        .map_err(|error| format!("ORDER034 ready recording failed: {error:?}"))?;
+    gpu.device.cmd_write_timestamp(
+        slot.command,
+        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+        slot.query_pool,
+        1,
+    );
+    gpu.device.end_command_buffer(slot.command)?;
+    gpu.device.queue_submit(
+        queue,
+        &[vk::SubmitInfo::builder()
+            .command_buffers(&[slot.command])
+            .build()],
+        slot.fence,
+    )?;
+    Ok(())
+}
+
 unsafe fn collect_resident_chain(
     gpu: &Gpu,
     slot: &ResidentChainSlot,
@@ -2392,6 +2459,123 @@ fn order030_genuine_eight_layer_resident_chain_physical_kat(
         for (_, kernel) in kernels {
             destroy_kernel(&gpu, kernel);
         }
+        gpu.device.destroy_buffer(plan_buffer, None);
+        gpu.device.free_memory(plan_memory, None);
+        shutdown(gpu);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a physical Vulkan device and compiled public resident-stage shader"]
+fn order034_ready_interleaved_resident_chain_physical_kat(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let gpu = unsafe { create_gpu_with_queue_count(1)? };
+    let unit_plans = (0..32usize)
+        .map(|unit| {
+            let canonical_ids = core::array::from_fn(|layer| {
+                let position = (layer + unit) % 8;
+                let canonical = match unit % 3 {
+                    0 => 7 - position,
+                    1 => (position * 3) % 8,
+                    _ => position,
+                };
+                canonical as u8
+            });
+            UnitPlan { canonical_ids }
+        })
+        .collect::<Vec<_>>();
+    let plan = ResidentPlan::build(
+        UnitKind::Storage4096,
+        Direction::Encrypt,
+        &unit_plans,
+        unit_plans.len() as u32,
+    )
+    .map_err(|error| format!("ORDER034 plan build failed: {error:?}"))?;
+    let materials = core::array::from_fn(|canonical| {
+        core::array::from_fn(|word| {
+            0x1357_9bdfu32
+                .wrapping_add((canonical as u32).wrapping_mul(0x1020_3040))
+                .rotate_left((word + canonical) as u32 % 31 + 1)
+                ^ (word as u32).wrapping_mul(0x0101_0101)
+        })
+    });
+    let plan_words = chain_plan_data(&plan, &unit_plans, &materials);
+    let plan_bytes = plan_words
+        .iter()
+        .flat_map(|word| word.to_ne_bytes())
+        .collect::<Vec<_>>();
+    let (plan_buffer, plan_memory) = unsafe { create_buffer(&gpu, &plan_bytes) }?;
+    let initial_state = (0..unit_plans.len() * 8)
+        .map(|index| {
+            0x2468_ace1u32
+                .wrapping_add((index as u32).wrapping_mul(0x0102_0305))
+                .rotate_left((index % 29 + 1) as u32)
+        })
+        .collect::<Vec<_>>();
+    let expected = chain_expected(&initial_state, &unit_plans, &materials);
+    let windows = [2usize, 4, 8, 16, 32];
+
+    for wg in [32u32, 64] {
+        let kernel = unsafe { create_kernel(&gpu, &shader_path(&root, "resident_stage", wg), 16, 3)? };
+        let commands = unsafe {
+            gpu.device.allocate_command_buffers(
+                &vk::CommandBufferAllocateInfo::builder()
+                    .command_pool(gpu.command_pool)
+                    .level(vk::CommandBufferLevel::PRIMARY)
+                    .command_buffer_count(1),
+            )?
+        };
+        let command = commands[0];
+        let slot = unsafe {
+            create_resident_chain_slot(
+                &gpu,
+                &kernel,
+                plan_buffer,
+                plan_bytes.len(),
+                &initial_state,
+                command,
+            )?
+        };
+        for active_window in windows {
+            unsafe { reset_resident_chain_input(&gpu, &slot, &initial_state)? };
+            let started = Instant::now();
+            unsafe {
+                submit_resident_chain_ready(
+                    &gpu,
+                    &kernel,
+                    &slot,
+                    &plan,
+                    active_window,
+                    gpu.queue,
+                )?;
+            }
+            let result = unsafe { collect_resident_chain(&gpu, &slot)? };
+            let end_to_end_ns = started.elapsed().as_nanos();
+            assert_output(
+                &result.output,
+                &expected,
+                &format!("ORDER034 ready wg={wg} active_window={active_window}"),
+            );
+            let units_per_sec = (plan.unit_count() as u128)
+                .saturating_mul(1_000_000_000)
+                .checked_div(result.gpu_ns.max(1) as u128)
+                .unwrap_or(0);
+            println!(
+                "ORDER034_READY_AB,wg={wg},active_window={active_window},units={},stages=8,dispatches={},gpu_ns={},end_to_end_ns={end_to_end_ns},units_per_sec={units_per_sec},parity=EXACT,intermediate_host_transfer_bytes=0",
+                plan.unit_count() * 1,
+                plan.unit_count() as usize * 8,
+                result.gpu_ns,
+            );
+        }
+        unsafe {
+            destroy_resident_chain_slot(&gpu, slot);
+            gpu.device.free_command_buffers(gpu.command_pool, &[command]);
+            destroy_kernel(&gpu, kernel);
+        }
+    }
+    unsafe {
         gpu.device.destroy_buffer(plan_buffer, None);
         gpu.device.free_memory(plan_memory, None);
         shutdown(gpu);

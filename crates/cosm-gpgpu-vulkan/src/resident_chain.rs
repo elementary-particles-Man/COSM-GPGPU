@@ -3,7 +3,7 @@
 //! Public fixtures only until the existing protected-execution policy permits more.
 use ash::{vk, Device};
 use cosm_gpgpu_core::genuine_resident::LegacyLayerLayout;
-use cosm_gpgpu_core::resident_chain::{Bucket, ResidentPlan, LAYERS};
+use cosm_gpgpu_core::resident_chain::{Bucket, ReadyItem, ResidentPlan, LAYERS};
 
 #[derive(Clone, Copy)]
 pub struct BoundDispatch {
@@ -12,6 +12,33 @@ pub struct BoundDispatch {
     pub descriptors: vk::DescriptorSet,
     /// The specialized kernel's actual workgroup count; never guessed from payload bytes.
     pub groups_x: u32,
+}
+
+/// One statically recorded operation from the dependency-aware ready
+/// schedule. The descriptor set must bind the plan, source state, and
+/// destination state expected by the existing four-word push-constant ABI.
+#[derive(Clone, Copy)]
+pub struct ReadyBoundDispatch {
+    pub pipeline: vk::Pipeline,
+    pub layout: vk::PipelineLayout,
+    pub descriptors: vk::DescriptorSet,
+    pub groups_x: u32,
+    pub source_buffer: vk::Buffer,
+    pub destination_buffer: vk::Buffer,
+    pub state_offset_bytes: vk::DeviceSize,
+    pub state_range_bytes: vk::DeviceSize,
+}
+
+#[derive(Clone, Copy)]
+pub struct ReadyInvocation {
+    pub item: ReadyItem,
+    pub index_offset: u32,
+    pub binding: ReadyBoundDispatch,
+}
+
+pub struct ReadySchedule {
+    pub active_window: usize,
+    pub invocations: Vec<ReadyInvocation>,
 }
 #[derive(Clone, Copy)]
 pub struct LegacyPayloadCopy {
@@ -58,6 +85,51 @@ where F: FnMut(&Bucket) -> Option<BoundDispatch> {
     }
     Ok(result)
 }
+
+/// Resolve a bounded, dependency-aware schedule before command recording.
+/// Binding resolution is all-or-nothing: no command is emitted here and a
+/// missing operation binding rejects the complete schedule.
+pub fn prepare_ready<F>(
+    plan: &ResidentPlan,
+    active_window: usize,
+    max_groups_x: u32,
+    mut bind: F,
+) -> Result<ReadySchedule, RecordError>
+where
+    F: FnMut(ReadyItem, u32) -> Option<ReadyBoundDispatch>,
+{
+    let mut queue = plan
+        .ready_queue_with_window(active_window)
+        .map_err(|_| RecordError::Unsupported)?;
+    let operation_count = (plan.unit_count() as usize)
+        .checked_mul(LAYERS)
+        .ok_or(RecordError::Capacity)?;
+    let mut invocations = Vec::new();
+    invocations
+        .try_reserve_exact(operation_count)
+        .map_err(|_| RecordError::Capacity)?;
+    while let Some(item) = queue.pop() {
+        let index_offset = plan.ready_index(item).map_err(|_| RecordError::InvalidBinding)?;
+        let binding = bind(item, index_offset).ok_or(RecordError::Unavailable)?;
+        if binding.pipeline == vk::Pipeline::null()
+            || binding.layout == vk::PipelineLayout::null()
+            || binding.descriptors == vk::DescriptorSet::null()
+            || binding.groups_x == 0
+            || binding.groups_x > max_groups_x
+            || binding.source_buffer == vk::Buffer::null()
+            || binding.destination_buffer == vk::Buffer::null()
+            || binding.state_range_bytes == 0
+        {
+            return Err(RecordError::InvalidBinding);
+        }
+        invocations.push(ReadyInvocation { item, index_offset, binding });
+        queue.complete(item).map_err(|_| RecordError::InvalidBinding)?;
+    }
+    if !queue.finished() {
+        return Err(RecordError::InvalidBinding);
+    }
+    Ok(ReadySchedule { active_window: queue.active_window(), invocations })
+}
 /// # Safety
 /// Caller owns a recording compute-capable command buffer, all bound pipelines,
 /// descriptor sets and device allocations until verified completion. Bindings
@@ -102,6 +174,117 @@ pub unsafe fn record(device: &Device, cmd: vk::CommandBuffer, plan: &ResidentPla
             device.cmd_dispatch(cmd,d.groups_x,1,1);
         }
     }
+    Ok(total)
+}
+
+/// Record a statically scheduled dependency-aware chain using the existing
+/// resident-stage shader ABI. Each operation dispatches one index-table entry;
+/// only the source/destination state range for that unit is synchronized. No
+/// queue submission, wait, fallback, or success claim is made here.
+pub unsafe fn record_ready(
+    device: &Device,
+    cmd: vk::CommandBuffer,
+    plan: &ResidentPlan,
+    schedule: &ReadySchedule,
+) -> Result<u32, RecordError> {
+    if cmd == vk::CommandBuffer::null() || schedule.active_window == 0 {
+        return Err(RecordError::InvalidBinding);
+    }
+    let expected = (plan.unit_count() as usize)
+        .checked_mul(LAYERS)
+        .ok_or(RecordError::Capacity)?;
+    if schedule.invocations.len() != expected {
+        return Err(RecordError::InvalidBinding);
+    }
+    let mut queue = plan
+        .ready_queue_with_window(schedule.active_window)
+        .map_err(|_| RecordError::InvalidBinding)?;
+    let mut total = 0u32;
+    for invocation in &schedule.invocations {
+        let expected_item = queue.pop().ok_or(RecordError::InvalidBinding)?;
+        if expected_item != invocation.item
+            || plan.ready_index(invocation.item).map_err(|_| RecordError::InvalidBinding)?
+                != invocation.index_offset
+        {
+            return Err(RecordError::InvalidBinding);
+        }
+        let binding = invocation.binding;
+        if binding.pipeline == vk::Pipeline::null()
+            || binding.layout == vk::PipelineLayout::null()
+            || binding.descriptors == vk::DescriptorSet::null()
+            || binding.groups_x == 0
+            || binding.source_buffer == vk::Buffer::null()
+            || binding.destination_buffer == vk::Buffer::null()
+            || binding.state_range_bytes == 0
+        {
+            return Err(RecordError::InvalidBinding);
+        }
+        if invocation.item.step != 0 {
+            let source_barrier = vk::BufferMemoryBarrier::builder()
+                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .buffer(binding.source_buffer)
+                .offset(binding.state_offset_bytes)
+                .size(binding.state_range_bytes)
+                .build();
+            let destination_barrier = vk::BufferMemoryBarrier::builder()
+                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                .dst_access_mask(vk::AccessFlags::SHADER_WRITE)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .buffer(binding.destination_buffer)
+                .offset(binding.state_offset_bytes)
+                .size(binding.state_range_bytes)
+                .build();
+            if binding.source_buffer == binding.destination_buffer {
+                device.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::DependencyFlags::empty(),
+                    &[],
+                    &[source_barrier],
+                    &[],
+                );
+            } else {
+                device.cmd_pipeline_barrier(
+                    cmd,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::DependencyFlags::empty(),
+                    &[],
+                    &[source_barrier, destination_barrier],
+                    &[],
+                );
+            }
+        }
+        let words = [
+            invocation.index_offset,
+            1u32,
+            invocation.item.layer_index as u32,
+            plan.kind().bytes(),
+        ];
+        let mut bytes = [0u8; 16];
+        for (index, word) in words.iter().enumerate() {
+            bytes[index * 4..index * 4 + 4].copy_from_slice(&word.to_ne_bytes());
+        }
+        device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, binding.pipeline);
+        device.cmd_bind_descriptor_sets(
+            cmd,
+            vk::PipelineBindPoint::COMPUTE,
+            binding.layout,
+            0,
+            &[binding.descriptors],
+            &[],
+        );
+        device.cmd_push_constants(cmd, binding.layout, vk::ShaderStageFlags::COMPUTE, 0, &bytes);
+        device.cmd_dispatch(cmd, binding.groups_x, 1, 1);
+        queue.complete(invocation.item).map_err(|_| RecordError::InvalidBinding)?;
+        total = total.checked_add(1).ok_or(RecordError::Capacity)?;
+    }
+    if !queue.finished() { return Err(RecordError::InvalidBinding); }
     Ok(total)
 }
 

@@ -33,6 +33,8 @@ pub struct ResidentPlan {
     plans: Vec<UnitPlan>,
     // Flattened stable unit indices. Offset is in u32 elements, not bytes.
     indices: Vec<u32>,
+    // Reverse lookup: [chain step * unit_count + unit] -> indices slot.
+    ready_offsets: Vec<u32>,
     stages: Vec<Stage>,
 }
 impl ResidentPlan {
@@ -51,6 +53,9 @@ impl ResidentPlan {
         let mut indices = Vec::new();
         indices.try_reserve_exact(total).map_err(|_| PlanError::Capacity)?;
         indices.resize(total, 0);
+        let mut ready_offsets = Vec::new();
+        ready_offsets.try_reserve_exact(total).map_err(|_| PlanError::Capacity)?;
+        ready_offsets.resize(total, 0);
         let mut stages = Vec::new();
         stages.try_reserve_exact(LAYERS).map_err(|_| PlanError::Capacity)?;
         for step in 0..LAYERS {
@@ -68,12 +73,14 @@ impl ResidentPlan {
             }
             for (unit,p) in plans.iter().enumerate() {
                 let c = &mut cursor[p.canonical_ids[layer] as usize];
-                indices[*c as usize] = unit as u32;
+                let slot = *c;
+                indices[slot as usize] = unit as u32;
+                ready_offsets[step * plans.len() + unit] = slot;
                 *c += 1;
             }
             stages.push(Stage { layer_index:layer as u8, buckets });
         }
-        Ok(Self { kind, direction, unit_count:n, plans:plans.to_vec(), indices, stages })
+        Ok(Self { kind, direction, unit_count:n, plans:plans.to_vec(), indices, ready_offsets, stages })
     }
     pub fn kind(&self) -> UnitKind { self.kind }
     pub fn direction(&self) -> Direction { self.direction }
@@ -86,7 +93,41 @@ impl ResidentPlan {
     /// layer has completed. This is a scheduling projection; it does not
     /// choose algorithms or change the supplied chain order.
     pub fn ready_queue(&self) -> ReadyQueue {
-        ReadyQueue::new(self.direction, &self.plans)
+        ReadyQueue::new(self.direction, &self.plans, self.plans.len())
+    }
+    /// Create a bounded active window. Only this many independent chains are
+    /// admitted at once; their layer operations are then interleaved in a
+    /// deterministic round-robin order. A zero window is invalid.
+    pub fn ready_queue_with_window(&self, window: usize) -> Result<ReadyQueue, PlanError> {
+        if window == 0 { return Err(PlanError::InvalidWindow); }
+        Ok(ReadyQueue::new(self.direction, &self.plans, window.min(self.plans.len())))
+    }
+    /// Resolve one ready operation to the single index-table entry consumed by
+    /// the existing four-word Vulkan push-constant ABI.
+    pub fn ready_index(&self, item: ReadyItem) -> Result<u32, PlanError> {
+        let unit = usize::try_from(item.unit_index).map_err(|_| PlanError::InvalidWindow)?;
+        if unit >= self.plans.len() || item.step as usize >= LAYERS {
+            return Err(PlanError::InvalidWindow);
+        }
+        let layer = match self.direction {
+            Direction::Encrypt => item.step as usize,
+            Direction::Decrypt => LAYERS - 1 - item.step as usize,
+        };
+        if item.layer_index as usize != layer
+            || item.canonical_id != self.plans[unit].canonical_ids[layer]
+        {
+            return Err(PlanError::InvalidWindow);
+        }
+        let offset = (item.step as usize)
+            .checked_mul(self.plans.len())
+            .and_then(|base| base.checked_add(unit))
+            .ok_or(PlanError::Capacity)?;
+        let index = *self.ready_offsets.get(offset).ok_or(PlanError::InvalidWindow)?;
+        if self.indices.get(index as usize) == Some(&item.unit_index) {
+            Ok(index)
+        } else {
+            Err(PlanError::InvalidWindow)
+        }
     }
 }
 
@@ -111,26 +152,32 @@ pub struct ReadyQueue {
     steps: Vec<u8>,
     states: Vec<u8>,
     ready: VecDeque<u32>,
+    active_window: usize,
+    next_activation: usize,
     in_flight: usize,
     completed: usize,
 }
 
 impl ReadyQueue {
-    fn new(direction: Direction, plans: &[UnitPlan]) -> Self {
-        let mut ready = VecDeque::with_capacity(plans.len());
-        for index in 0..plans.len() {
+    fn new(direction: Direction, plans: &[UnitPlan], active_window: usize) -> Self {
+        let active_window = active_window.min(plans.len());
+        let mut ready = VecDeque::with_capacity(active_window);
+        for index in 0..active_window {
             ready.push_back(index as u32);
         }
         let mut steps = Vec::new();
         steps.resize(plans.len(), 0);
         let mut states = Vec::new();
-        states.resize(plans.len(), 0);
+        states.resize(plans.len(), 3);
+        for state in states.iter_mut().take(active_window) { *state = 0; }
         Self {
             direction,
             plans: plans.to_vec(),
             steps,
             states,
             ready,
+            active_window,
+            next_activation: active_window,
             in_flight: 0,
             completed: 0,
         }
@@ -177,6 +224,12 @@ impl ReadyQueue {
         self.completed += 1;
         if item.step as usize + 1 == LAYERS {
             self.states[index] = 2;
+            if self.next_activation < self.plans.len() {
+                let next = self.next_activation;
+                self.next_activation += 1;
+                self.states[next] = 0;
+                self.ready.push_back(next as u32);
+            }
         } else {
             self.steps[index] += 1;
             self.states[index] = 0;
@@ -186,6 +239,7 @@ impl ReadyQueue {
     }
 
     pub fn ready_len(&self) -> usize { self.ready.len() }
+    pub fn active_window(&self) -> usize { self.active_window }
     pub fn in_flight(&self) -> usize { self.in_flight }
     pub fn completed(&self) -> usize { self.completed }
     pub fn total_operations(&self) -> usize { self.plans.len() * LAYERS }
@@ -268,7 +322,7 @@ mod tests {
             UnitPlan{canonical_ids:[10,11,12,13,14,15,16,17]},
             UnitPlan{canonical_ids:[20,21,22,23,24,25,26,27]},
         ];
-        let mut q=ReadyQueue::new(Direction::Encrypt,&plans);
+        let mut q=ReadyQueue::new(Direction::Encrypt,&plans,plans.len());
         assert_eq!(q.ready_len(),2);
         let first=q.pop().unwrap();
         assert_eq!(first,(ReadyItem{unit_index:0,step:0,layer_index:0,canonical_id:10}));
@@ -287,7 +341,7 @@ mod tests {
     #[test]
     fn ready_queue_preserves_reverse_layer_order() {
         let plans=[UnitPlan{canonical_ids:[30,31,32,33,34,35,36,37]}];
-        let mut q=ReadyQueue::new(Direction::Decrypt,&plans);
+        let mut q=ReadyQueue::new(Direction::Decrypt,&plans,plans.len());
         let mut seen=[0u8;LAYERS];
         for slot in &mut seen {
             let item=q.pop().unwrap();
@@ -300,10 +354,60 @@ mod tests {
     #[test]
     fn ready_queue_rejects_duplicate_or_stale_completion() {
         let plans=[UnitPlan{canonical_ids:[1,2,3,4,5,6,7,8]}];
-        let mut q=ReadyQueue::new(Direction::Encrypt,&plans);
+        let mut q=ReadyQueue::new(Direction::Encrypt,&plans,plans.len());
         let item=q.pop().unwrap();
         assert_eq!(q.complete(item),Ok(()));
         assert_eq!(q.complete(item),Err(PlanError::InvalidWindow));
         assert_eq!(q.completed(),1);
+    }
+    #[test]
+    fn bounded_window_interleaves_independent_chains() {
+        let plans=[
+            UnitPlan{canonical_ids:[1,2,3,4,5,6,7,8]},
+            UnitPlan{canonical_ids:[11,12,13,14,15,16,17,18]},
+            UnitPlan{canonical_ids:[21,22,23,24,25,26,27,28]},
+        ];
+        let mut q=ReadyQueue::new(Direction::Encrypt,&plans,2);
+        let mut seen=[(u32::MAX,u8::MAX);4];
+        for slot in &mut seen {
+            let item=q.pop().unwrap();
+            *slot=(item.unit_index,item.step);
+            assert_eq!(q.complete(item),Ok(()));
+        }
+        assert_eq!(seen,[(0,0),(1,0),(0,1),(1,1)]);
+        assert_eq!(q.active_window(),2);
+        assert_eq!(q.ready_len(),2);
+    }
+    #[test]
+    fn bounded_window_activates_next_chain_after_terminal_completion() {
+        let plans=[
+            UnitPlan{canonical_ids:[1,2,3,4,5,6,7,8]},
+            UnitPlan{canonical_ids:[11,12,13,14,15,16,17,18]},
+            UnitPlan{canonical_ids:[21,22,23,24,25,26,27,28]},
+        ];
+        let mut q=ReadyQueue::new(Direction::Encrypt,&plans,2);
+        for _ in 0..16 {
+            let item=q.pop().unwrap();
+            assert!(item.unit_index < 2);
+            q.complete(item).unwrap();
+        }
+        let item=q.pop().unwrap();
+        assert_eq!(item.unit_index,2);
+        assert_eq!(item.step,0);
+    }
+    #[test]
+    fn ready_index_resolves_each_stage_bucket_entry() {
+        let plans=[
+            UnitPlan{canonical_ids:[1,2,3,4,5,6,7,8]},
+            UnitPlan{canonical_ids:[2,1,4,3,6,5,8,7]},
+        ];
+        let plan=ResidentPlan::build(UnitKind::Storage4096,Direction::Encrypt,&plans,2).unwrap();
+        for unit in 0..2u32 {
+            for step in 0..LAYERS as u8 {
+                let item=ReadyItem{unit_index:unit,step,layer_index:step,canonical_id:plans[unit as usize].canonical_ids[step as usize]};
+                let offset=plan.ready_index(item).unwrap();
+                assert_eq!(plan.indices()[offset as usize],unit);
+            }
+        }
     }
 }
