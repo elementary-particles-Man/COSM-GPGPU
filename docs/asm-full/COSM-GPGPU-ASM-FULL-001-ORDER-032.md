@@ -77,6 +77,48 @@ stride.  Count 1 could not expose it; count 16 did.  After correcting the
 offset calculation, all 20 cases passed.  The failed diagnostic log remains
 outside the committed source as `.scratch/order032/fused_1280_diagnostic.raw.log`.
 
+## Additional ORDER032 partial-fusion experiment
+
+To test whether the monolithic kernel's high-batch register/LDS pressure was
+the dominant cost, the same eight existing kernels were split into two
+compile-time segments of four layers each. The two dispatches use the same
+storage buffer and are connected by one compute memory barrier; there is no
+host payload transfer or intermediate device copy.
+
+New artifacts:
+
+- `experiments/manycore-threefish/cse_genuine_chain8_partial.comp`
+- `crates/cosm-gpgpu-vulkan/tests/order032_partial_chain.rs`
+
+Both segment binaries were compiled with `WG_SIZE=32` and passed exact parity
+for all 20 cases per fixture size. At count 512:
+
+| unit | direction | partial GPU ns | monolithic GPU ns | partial e2e ns | ORDER031 distinct e2e ns |
+|---:|:---:|---:|---:|---:|---:|
+| 1280 | Encrypt | 52,539,480 | 51,540,160 | 53,255,867 | 39,290,962 |
+| 1280 | Decrypt | 54,033,880 | 52,080,800 | 54,582,227 | 39,479,235 |
+| 4096 | Encrypt | 142,059,080 | 152,626,160 | 142,745,587 | 112,945,376 |
+| 4096 | Decrypt | 144,108,000 | 158,718,240 | 144,625,498 | 117,049,914 |
+
+The 4096B split improves the monolithic GPU timestamp by approximately 6.9%
+for Encrypt and 9.2% for Decrypt. The 1280B split is slower by approximately
+1.9% and 3.8%, respectively. Distinct pipelines remain faster at count 512,
+so the partial variant is retained as a measured candidate, not selected as a
+universal production route.
+
+Additional evidence:
+
+```text
+partial0 SPIR-V:
+  SHA256 d0589ee1b3dbe177707cd7d20bd612ad78a10985efb1ab01aa2f7d57f3266605
+partial1 SPIR-V:
+  SHA256 a065a8936c912e9db1e0e62b6e9da00d86b92fca5c35d955bec5d149aa1add67
+1280B partial raw log:
+  SHA256 8ea5d2069a5de5ee8da26e5af1e9a74e826d683295dc9cbd0bfa5654435a1b18
+4096B partial raw log:
+  SHA256 3b2b704a9fb16574aa4084fc6a11f5c0367af614f5b134c2e02ea0587f88017c
+```
+
 ## Verification limits and remaining ORDER032 scope
 
 - VVL, `spirv-val`, `spirv-dis`, `amdllpc`, and AMD VGPR/SGPR/spill/scratch
