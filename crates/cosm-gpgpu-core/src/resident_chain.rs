@@ -1,7 +1,7 @@
 //! Public-fixture resident batch planner. No keys, context decoder or oracle here.
 //! A private adapter must derive and validate plans using the immutable authority.
 //! The planner never changes the supplied order and never chooses algorithms.
-use alloc::vec::Vec;
+use alloc::{collections::VecDeque, vec::Vec};
 pub const LAYERS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub struct ResidentPlan {
     kind: UnitKind,
     direction: Direction,
     unit_count: u32,
+    plans: Vec<UnitPlan>,
     // Flattened stable unit indices. Offset is in u32 elements, not bytes.
     indices: Vec<u32>,
     stages: Vec<Stage>,
@@ -72,7 +73,7 @@ impl ResidentPlan {
             }
             stages.push(Stage { layer_index:layer as u8, buckets });
         }
-        Ok(Self { kind, direction, unit_count:n, indices, stages })
+        Ok(Self { kind, direction, unit_count:n, plans:plans.to_vec(), indices, stages })
     }
     pub fn kind(&self) -> UnitKind { self.kind }
     pub fn direction(&self) -> Direction { self.direction }
@@ -81,6 +82,114 @@ impl ResidentPlan {
     pub fn indices(&self) -> &[u32] { &self.indices }
     pub fn stages(&self) -> &[Stage] { &self.stages }
     pub fn dispatch_count(&self) -> usize { self.stages.iter().map(|s| s.buckets.len()).sum() }
+    /// Create a dependency-aware queue that exposes only work whose previous
+    /// layer has completed. This is a scheduling projection; it does not
+    /// choose algorithms or change the supplied chain order.
+    pub fn ready_queue(&self) -> ReadyQueue {
+        ReadyQueue::new(self.direction, &self.plans)
+    }
+}
+
+/// One independently executable layer operation. `step` is the position in
+/// the chain; `layer_index` is the physical layer selected by direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadyItem {
+    pub unit_index: u32,
+    pub step: u8,
+    pub layer_index: u8,
+    pub canonical_id: u8,
+}
+
+/// Deterministic dependency scheduler for heterogeneous chains. Every unit
+/// starts with its first layer ready. Completing one item unlocks only that
+/// unit's next layer, so unrelated chains can be interleaved without a global
+/// layer barrier. The caller still owns execution, synchronization, and
+/// output verification.
+pub struct ReadyQueue {
+    direction: Direction,
+    plans: Vec<UnitPlan>,
+    steps: Vec<u8>,
+    states: Vec<u8>,
+    ready: VecDeque<u32>,
+    in_flight: usize,
+    completed: usize,
+}
+
+impl ReadyQueue {
+    fn new(direction: Direction, plans: &[UnitPlan]) -> Self {
+        let mut ready = VecDeque::with_capacity(plans.len());
+        for index in 0..plans.len() {
+            ready.push_back(index as u32);
+        }
+        let mut steps = Vec::new();
+        steps.resize(plans.len(), 0);
+        let mut states = Vec::new();
+        states.resize(plans.len(), 0);
+        Self {
+            direction,
+            plans: plans.to_vec(),
+            steps,
+            states,
+            ready,
+            in_flight: 0,
+            completed: 0,
+        }
+    }
+
+    fn item(&self, unit_index: u32) -> Result<ReadyItem, PlanError> {
+        let index = usize::try_from(unit_index).map_err(|_| PlanError::InvalidWindow)?;
+        let plan = self.plans.get(index).ok_or(PlanError::InvalidWindow)?;
+        let step = *self.steps.get(index).ok_or(PlanError::InvalidWindow)?;
+        let layer_index = match self.direction {
+            Direction::Encrypt => step as usize,
+            Direction::Decrypt => LAYERS - 1 - step as usize,
+        };
+        Ok(ReadyItem {
+            unit_index,
+            step,
+            layer_index: layer_index as u8,
+            canonical_id: plan.canonical_ids[layer_index],
+        })
+    }
+
+    /// Pop one ready operation. Work is never returned twice before completion.
+    pub fn pop(&mut self) -> Option<ReadyItem> {
+        let unit_index = self.ready.pop_front()?;
+        let index = unit_index as usize;
+        if self.states[index] != 0 {
+            return None;
+        }
+        self.states[index] = 1;
+        self.in_flight += 1;
+        self.item(unit_index).ok()
+    }
+
+    /// Mark an operation complete and unlock only its dependent successor.
+    pub fn complete(&mut self, item: ReadyItem) -> Result<(), PlanError> {
+        let index = usize::try_from(item.unit_index).map_err(|_| PlanError::InvalidWindow)?;
+        if self.states.get(index) != Some(&1)
+            || self.steps.get(index) != Some(&item.step)
+            || self.item(item.unit_index)? != item
+        {
+            return Err(PlanError::InvalidWindow);
+        }
+        self.in_flight -= 1;
+        self.completed += 1;
+        if item.step as usize + 1 == LAYERS {
+            self.states[index] = 2;
+        } else {
+            self.steps[index] += 1;
+            self.states[index] = 0;
+            self.ready.push_back(item.unit_index);
+        }
+        Ok(())
+    }
+
+    pub fn ready_len(&self) -> usize { self.ready.len() }
+    pub fn in_flight(&self) -> usize { self.in_flight }
+    pub fn completed(&self) -> usize { self.completed }
+    pub fn total_operations(&self) -> usize { self.plans.len() * LAYERS }
+    pub fn finished(&self) -> bool { self.completed == self.total_operations() && self.in_flight == 0 }
 }
 
 /// Consume a contiguous candidate window in EXACT order. Rejection consumes a
@@ -152,5 +261,49 @@ mod tests {
         assert_eq!(c.consume(&mut rank,1,&[0]),Err(PlanError::InvalidWindow));
         assert_eq!(c.consume(&mut rank,0,&[1,0,99]),Ok(2));
         assert_eq!(rank,[2,0,1]);assert!(c.finished());assert_eq!(c.next_counter(),2);
+    }
+    #[test]
+    fn ready_queue_unlocks_only_the_completed_chain() {
+        let plans=[
+            UnitPlan{canonical_ids:[10,11,12,13,14,15,16,17]},
+            UnitPlan{canonical_ids:[20,21,22,23,24,25,26,27]},
+        ];
+        let mut q=ReadyQueue::new(Direction::Encrypt,&plans);
+        assert_eq!(q.ready_len(),2);
+        let first=q.pop().unwrap();
+        assert_eq!(first,(ReadyItem{unit_index:0,step:0,layer_index:0,canonical_id:10}));
+        assert_eq!(q.ready_len(),1);
+        assert_eq!(q.complete(first),Ok(()));
+        assert_eq!(q.ready_len(),2);
+        let a=q.pop().unwrap();
+        let b=q.pop().unwrap();
+        assert_eq!(a.unit_index,1);
+        assert_eq!(b,(ReadyItem{unit_index:0,step:1,layer_index:1,canonical_id:11}));
+        assert_eq!(q.complete(a),Ok(()));
+        assert_eq!(q.complete(b),Ok(()));
+        assert_eq!(q.completed(),3);
+        assert_eq!(q.in_flight(),0);
+    }
+    #[test]
+    fn ready_queue_preserves_reverse_layer_order() {
+        let plans=[UnitPlan{canonical_ids:[30,31,32,33,34,35,36,37]}];
+        let mut q=ReadyQueue::new(Direction::Decrypt,&plans);
+        let mut seen=[0u8;LAYERS];
+        for slot in &mut seen {
+            let item=q.pop().unwrap();
+            *slot=item.layer_index;
+            assert_eq!(q.complete(item),Ok(()));
+        }
+        assert_eq!(seen,[7,6,5,4,3,2,1,0]);
+        assert!(q.finished());
+    }
+    #[test]
+    fn ready_queue_rejects_duplicate_or_stale_completion() {
+        let plans=[UnitPlan{canonical_ids:[1,2,3,4,5,6,7,8]}];
+        let mut q=ReadyQueue::new(Direction::Encrypt,&plans);
+        let item=q.pop().unwrap();
+        assert_eq!(q.complete(item),Ok(()));
+        assert_eq!(q.complete(item),Err(PlanError::InvalidWindow));
+        assert_eq!(q.completed(),1);
     }
 }

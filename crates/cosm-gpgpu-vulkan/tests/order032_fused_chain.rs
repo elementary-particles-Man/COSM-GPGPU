@@ -409,6 +409,54 @@ unsafe fn run_group(
     Ok(())
 }
 
+/// Reuse the verified ORDER032 execution path for a bounded independent-batch
+/// saturation sweep. Records are repeated from the public 512-record fixture;
+/// no production or protected material is introduced.
+pub unsafe fn run_repeated_saturation(
+    fixture_path: &Path,
+    shader_path: &Path,
+    unit_bytes: usize,
+    count: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let base = parse_fixture(fixture_path, unit_bytes)
+        .into_iter()
+        .find(|group| group.records.len() == 512)
+        .ok_or("missing 512-record genuine fixture")?;
+    let row_bytes = material_words(unit_bytes)
+        .checked_mul(4)
+        .and_then(|bytes| bytes.checked_add(unit_bytes))
+        .ok_or("row size overflow")?;
+    let total_bytes = 16usize
+        .checked_add(count.checked_mul(row_bytes).ok_or("batch size overflow")?)
+        .ok_or("batch size overflow")?;
+    const RESIDENT_CAPACITY: usize = 256 * 1024 * 1024;
+    if total_bytes > RESIDENT_CAPACITY {
+        return Err(format!(
+            "batch exceeds validated 256 MiB contract: unit={unit_bytes} count={count} bytes={total_bytes}"
+        )
+        .into());
+    }
+    let mut records = Vec::with_capacity(count);
+    for index in 0..count {
+        let source = &base.records[index % base.records.len()];
+        records.push(Record {
+            material: source.material.clone(),
+            plain: source.plain.clone(),
+            cipher: source.cipher.clone(),
+        });
+    }
+    let group = Group { unit_bytes, records };
+    println!(
+        "ORDER034_SATURATION_BEGIN,unit_bytes={unit_bytes},count={count},packed_bytes={total_bytes},cap_bytes={RESIDENT_CAPACITY},shader={}",
+        shader_path.display()
+    );
+    for direction in [0u32, 1u32] {
+        run_group(shader_path, &group, direction)?;
+    }
+    println!("ORDER034_SATURATION_END,unit_bytes={unit_bytes},count={count},parity=EXACT");
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires physical Vulkan device, explicit public fixture, and ORDER032 fused SPIR-V"]
 fn order032_genuine_fused_physical() {
