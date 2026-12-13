@@ -11,6 +11,8 @@ use ash::{vk, Device, Entry, Instance};
 use std::ffi::CString;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::sync_channel;
+use std::thread;
 use std::time::Instant;
 
 const IDS: [u8; 8] = [30, 220, 179, 164, 39, 123, 135, 169];
@@ -30,6 +32,20 @@ struct GpuBuffer {
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
     size: vk::DeviceSize,
+}
+
+struct AsyncRingSlot {
+    buffer: GpuBuffer,
+    descriptor_set: vk::DescriptorSet,
+    command: vk::CommandBuffer,
+    query_pool: vk::QueryPool,
+    active: Option<(u64, usize)>,
+}
+
+struct PreparedAsyncBatch {
+    job_index: usize,
+    input: Vec<u8>,
+    prepare_ns: u128,
 }
 
 impl GpuBuffer {
@@ -185,6 +201,60 @@ unsafe fn read_buffer(device: &Device, buffer: &GpuBuffer) -> Vec<u8> {
     std::ptr::copy_nonoverlapping(mapped.cast_const().cast(), out.as_mut_ptr(), out.len());
     device.unmap_memory(buffer.memory);
     out
+}
+
+unsafe fn write_buffer(device: &Device, buffer: &GpuBuffer, bytes: &[u8]) {
+    assert_eq!(bytes.len(), buffer.size as usize);
+    let mapped = device
+        .map_memory(
+            buffer.memory,
+            0,
+            buffer.size,
+            vk::MemoryMapFlags::empty(),
+        )
+        .unwrap();
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapped.cast(), bytes.len());
+    device.unmap_memory(buffer.memory);
+}
+
+unsafe fn retire_timeline_slot(
+    device: &Device,
+    timeline: vk::Semaphore,
+    slot: &AsyncRingSlot,
+    timestamp_period: f64,
+    value: u64,
+    run_start: &Instant,
+) -> Result<(u128, Vec<u8>, u128, u128, u128), Box<dyn std::error::Error>> {
+    let semaphores = [timeline];
+    let values = [value];
+    let wait_info = vk::SemaphoreWaitInfo::builder()
+        .semaphores(&semaphores)
+        .values(&values);
+    let wait_start = Instant::now();
+    device.wait_semaphores(&wait_info, u64::MAX)?;
+    let wait_ns = wait_start.elapsed().as_nanos();
+    let completion_offset_ns = run_start.elapsed().as_nanos();
+
+    let mut timestamps = [0u64; 2];
+    device.get_query_pool_results(
+        slot.query_pool,
+        0,
+        2,
+        &mut timestamps,
+        vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
+    )?;
+    let gpu_ns = ((timestamps[1].wrapping_sub(timestamps[0]) as f64) * timestamp_period)
+        .round() as u128;
+    let readback_start = Instant::now();
+    let output = read_buffer(device, &slot.buffer);
+    let readback_ns = readback_start.elapsed().as_nanos();
+    Ok((
+        gpu_ns,
+        output,
+        wait_ns,
+        readback_ns,
+        completion_offset_ns,
+    ))
 }
 
 unsafe fn run_group(
@@ -819,6 +889,481 @@ pub unsafe fn run_continuous_backlog(
     for buffer in buffers {
         buffer.destroy(&device);
     }
+    device.destroy_descriptor_pool(descriptor_pool, None);
+    device.destroy_pipeline_layout(pipeline_layout, None);
+    device.destroy_descriptor_set_layout(descriptor_layout, None);
+    device.destroy_device(None);
+    instance.destroy_instance(None);
+    Ok(())
+}
+
+/// Run a finite genuine-CSE producer/consumer ring.  The producer prepares
+/// the next public-fixture batch while the Vulkan queue executes earlier
+/// batches.  A timeline semaphore value owns each slot until its GPU signal;
+/// only then may the host read it and write the next input into that slot.
+/// This remains a physical test harness and preserves the in-place shader ABI.
+#[allow(dead_code)]
+pub unsafe fn run_async_ring(
+    fixture_path: &Path,
+    shader_path: &Path,
+    unit_bytes: usize,
+    records_per_batch: usize,
+    total_batches: usize,
+    ring_depth: usize,
+    dispatch_groups: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if records_per_batch == 0 || total_batches == 0 || ring_depth == 0 || dispatch_groups == 0 {
+        return Err("async ring dimensions must be non-zero".into());
+    }
+    if usize::try_from(dispatch_groups).unwrap_or(usize::MAX) > records_per_batch {
+        return Err("dispatch groups exceed records per batch".into());
+    }
+    let producer_base = parse_fixture(fixture_path, unit_bytes)
+        .into_iter()
+        .find(|group| group.records.len() == 512)
+        .ok_or("missing 512-record genuine fixture")?;
+    let validation_base = parse_fixture(fixture_path, unit_bytes)
+        .into_iter()
+        .find(|group| group.records.len() == 512)
+        .ok_or("missing validation fixture")?;
+    let row_bytes = material_words(unit_bytes)
+        .checked_mul(4)
+        .and_then(|bytes| bytes.checked_add(unit_bytes))
+        .ok_or("row size overflow")?;
+    let batch_bytes = 16usize
+        .checked_add(
+            records_per_batch
+                .checked_mul(row_bytes)
+                .ok_or("batch size overflow")?,
+        )
+        .ok_or("batch size overflow")?;
+    const RESIDENT_CAPACITY: usize = 256 * 1024 * 1024;
+    let resident_bytes = batch_bytes
+        .checked_mul(ring_depth)
+        .ok_or("resident ring size overflow")?;
+    if resident_bytes > RESIDENT_CAPACITY {
+        return Err(format!(
+            "async ring exceeds validated 256 MiB contract: unit={unit_bytes} ring={ring_depth} bytes={resident_bytes}"
+        )
+        .into());
+    }
+    let direction = std::env::var("COSM_ORDER038_DIRECTION")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(0);
+    if direction > 1 {
+        return Err("direction must be 0 or 1".into());
+    }
+    let ring_depth_u32 = u32::try_from(ring_depth).map_err(|_| "ring depth exceeds u32")?;
+
+    let entry = Entry::load()?;
+    let app_name = CString::new("cosm-order038")?;
+    let engine_name = CString::new("cosm-gpgpu")?;
+    let app = vk::ApplicationInfo::builder()
+        .application_name(&app_name)
+        .engine_name(&engine_name)
+        .api_version(vk::API_VERSION_1_2);
+    let instance = entry.create_instance(
+        &vk::InstanceCreateInfo::builder().application_info(&app),
+        None,
+    )?;
+    let (physical, queue_family) = instance
+        .enumerate_physical_devices()?
+        .into_iter()
+        .find_map(|device| {
+            instance
+                .get_physical_device_queue_family_properties(device)
+                .iter()
+                .enumerate()
+                .find(|(_, properties)| properties.queue_flags.contains(vk::QueueFlags::COMPUTE))
+                .map(|(index, _)| (device, index as u32))
+        })
+        .ok_or("no compute Vulkan device")?;
+    let mut supported_timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+    let mut supported_features = vk::PhysicalDeviceFeatures2::default();
+    supported_features.p_next =
+        &mut supported_timeline as *mut vk::PhysicalDeviceTimelineSemaphoreFeatures
+            as *mut std::ffi::c_void;
+    instance.get_physical_device_features2(physical, &mut supported_features);
+    if supported_timeline.timeline_semaphore != vk::TRUE {
+        return Err("timeline semaphore feature unavailable".into());
+    }
+    let queue_info = [vk::DeviceQueueCreateInfo::builder()
+        .queue_family_index(queue_family)
+        .queue_priorities(&[1.0])
+        .build()];
+    let mut enabled_timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::builder()
+        .timeline_semaphore(true);
+    let device = instance.create_device(
+        physical,
+        &vk::DeviceCreateInfo::builder()
+            .queue_create_infos(&queue_info)
+            .push_next(&mut enabled_timeline),
+        None,
+    )?;
+    let queue = device.get_device_queue(queue_family, 0);
+    let descriptor_binding = [vk::DescriptorSetLayoutBinding::builder()
+        .binding(0)
+        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(1)
+        .stage_flags(vk::ShaderStageFlags::COMPUTE)
+        .build()];
+    let descriptor_layout = device.create_descriptor_set_layout(
+        &vk::DescriptorSetLayoutCreateInfo::builder().bindings(&descriptor_binding),
+        None,
+    )?;
+    let set_layouts = [descriptor_layout];
+    let pipeline_layout = device.create_pipeline_layout(
+        &vk::PipelineLayoutCreateInfo::builder().set_layouts(&set_layouts),
+        None,
+    )?;
+    let zero_input = vec![0u8; batch_bytes];
+    let buffers = (0..ring_depth)
+        .map(|_| create_buffer(&instance, &device, physical, &zero_input))
+        .collect::<Vec<_>>();
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(ring_depth_u32)
+        .build()];
+    let descriptor_pool = device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(ring_depth_u32)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let descriptor_sets = device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&vec![descriptor_layout; ring_depth]),
+    )?;
+    let buffer_infos = buffers
+        .iter()
+        .map(|buffer| {
+            vk::DescriptorBufferInfo::builder()
+                .buffer(buffer.buffer)
+                .offset(0)
+                .range(buffer.size)
+                .build()
+        })
+        .collect::<Vec<_>>();
+    let writes = descriptor_sets
+        .iter()
+        .zip(buffer_infos.iter())
+        .map(|(descriptor_set, buffer_info)| {
+            vk::WriteDescriptorSet::builder()
+                .dst_set(*descriptor_set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(std::slice::from_ref(buffer_info))
+                .build()
+        })
+        .collect::<Vec<_>>();
+    device.update_descriptor_sets(&writes, &[]);
+
+    let shader_bytes = std::fs::read(shader_path)?;
+    let code = ash::util::read_spv(&mut Cursor::new(shader_bytes))?;
+    let module = device.create_shader_module(
+        &vk::ShaderModuleCreateInfo::builder().code(&code),
+        None,
+    )?;
+    let name = CString::new("main")?;
+    let stage = vk::PipelineShaderStageCreateInfo::builder()
+        .stage(vk::ShaderStageFlags::COMPUTE)
+        .module(module)
+        .name(&name);
+    let pipeline = device
+        .create_compute_pipelines(
+            vk::PipelineCache::null(),
+            &[vk::ComputePipelineCreateInfo::builder()
+                .stage(stage.build())
+                .layout(pipeline_layout)
+                .build()],
+            None,
+        )
+        .map_err(|(_, error)| error)?[0];
+    device.destroy_shader_module(module, None);
+
+    let command_pool = device.create_command_pool(
+        &vk::CommandPoolCreateInfo::builder()
+            .queue_family_index(queue_family)
+            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+        None,
+    )?;
+    let commands = device.allocate_command_buffers(
+        &vk::CommandBufferAllocateInfo::builder()
+            .command_pool(command_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(ring_depth_u32),
+    )?;
+    let query_pools = (0..ring_depth)
+        .map(|_| {
+            device
+                .create_query_pool(
+                    &vk::QueryPoolCreateInfo::builder()
+                        .query_type(vk::QueryType::TIMESTAMP)
+                        .query_count(2),
+                    None,
+                )
+                .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut slots = Vec::with_capacity(ring_depth);
+    for ((buffer, descriptor_set), (command, query_pool)) in buffers
+        .into_iter()
+        .zip(descriptor_sets)
+        .zip(commands.into_iter().zip(query_pools))
+    {
+        device.begin_command_buffer(command, &vk::CommandBufferBeginInfo::builder())?;
+        device.cmd_reset_query_pool(command, query_pool, 0, 2);
+        device.cmd_write_timestamp(
+            command,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            query_pool,
+            0,
+        );
+        device.cmd_bind_pipeline(command, vk::PipelineBindPoint::COMPUTE, pipeline);
+        device.cmd_bind_descriptor_sets(
+            command,
+            vk::PipelineBindPoint::COMPUTE,
+            pipeline_layout,
+            0,
+            &[descriptor_set],
+            &[],
+        );
+        device.cmd_dispatch(command, dispatch_groups, 1, 1);
+        device.cmd_write_timestamp(
+            command,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            query_pool,
+            1,
+        );
+        device.end_command_buffer(command)?;
+        slots.push(AsyncRingSlot {
+            buffer,
+            descriptor_set,
+            command,
+            query_pool,
+            active: None,
+        });
+    }
+
+    let mut semaphore_type_info = vk::SemaphoreTypeCreateInfo::builder()
+        .semaphore_type(vk::SemaphoreType::TIMELINE)
+        .initial_value(0)
+        .build();
+    let timeline = device.create_semaphore(
+        &vk::SemaphoreCreateInfo::builder().push_next(&mut semaphore_type_info),
+        None,
+    )?;
+    let (sender, receiver) = sync_channel::<PreparedAsyncBatch>(ring_depth.saturating_mul(2).max(1));
+    let producer = thread::spawn(move || {
+        for job_index in 0..total_batches {
+            let prepare_start = Instant::now();
+            let mut records = Vec::with_capacity(records_per_batch);
+            for index in 0..records_per_batch {
+                let source = &producer_base.records
+                    [(job_index * records_per_batch + index) % producer_base.records.len()];
+                records.push(Record {
+                    material: source.material.clone(),
+                    plain: source.plain.clone(),
+                    cipher: source.cipher.clone(),
+                });
+            }
+            let input = packed_input(
+                &Group {
+                    unit_bytes,
+                    records,
+                },
+                direction,
+            );
+            sender
+                .send(PreparedAsyncBatch {
+                    job_index,
+                    input,
+                    prepare_ns: prepare_start.elapsed().as_nanos(),
+                })
+                .map_err(|_| "async producer consumer disconnected")?;
+        }
+        Ok::<(), &'static str>(())
+    });
+    let run_start = Instant::now();
+    let properties = instance.get_physical_device_properties(physical);
+    let timestamp_period = properties.limits.timestamp_period as f64;
+    let mut first_submit_ns = None;
+    let mut last_submit_ns = 0u128;
+    let mut last_gpu_complete_ns = 0u128;
+    let mut producer_prepare_ns = 0u128;
+    let mut producer_wait_ns = 0u128;
+    let mut input_write_ns = 0u128;
+    let mut queue_submit_ns = 0u128;
+    let mut retire_wait_ns = 0u128;
+    let mut readback_ns = 0u128;
+    let mut gpu_compute_ns = 0u128;
+    let mut overlap_readback_events = 0usize;
+    let mut completed_outputs = Vec::with_capacity(total_batches);
+    let submission_width = (ring_depth / 2).max(1);
+    let mut pending_submissions = Vec::<(usize, usize)>::with_capacity(submission_width);
+    let mut timeline_value = 0u64;
+
+    for job_index in 0..total_batches {
+        let receive_start = Instant::now();
+        let prepared = receiver
+            .recv()
+            .map_err(|_| "async producer disconnected before all batches")?;
+        producer_wait_ns += receive_start.elapsed().as_nanos();
+        if prepared.job_index != job_index {
+            return Err(format!(
+                "producer order mismatch: expected={job_index} actual={}",
+                prepared.job_index
+            )
+            .into());
+        }
+        producer_prepare_ns += prepared.prepare_ns;
+        let slot_index = job_index % ring_depth;
+        if let Some((value, old_job_index)) = slots[slot_index].active {
+            let active_count = slots.iter().filter(|slot| slot.active.is_some()).count();
+            let (gpu_ns, output, wait_ns, slot_readback_ns, completion_ns) =
+                retire_timeline_slot(
+                    &device,
+                    timeline,
+                    &slots[slot_index],
+                    timestamp_period,
+                    value,
+                    &run_start,
+                )?;
+            slots[slot_index].active = None;
+            gpu_compute_ns += gpu_ns;
+            retire_wait_ns += wait_ns;
+            readback_ns += slot_readback_ns;
+            last_gpu_complete_ns = last_gpu_complete_ns.max(completion_ns);
+            overlap_readback_events += usize::from(active_count > 1);
+            completed_outputs.push((old_job_index, output));
+        }
+        let input_write_start = Instant::now();
+        write_buffer(&device, &slots[slot_index].buffer, &prepared.input);
+        input_write_ns += input_write_start.elapsed().as_nanos();
+        pending_submissions.push((slot_index, job_index));
+        if pending_submissions.len() == submission_width || job_index + 1 == total_batches {
+            timeline_value += 1;
+            let signal_values = [timeline_value];
+            let signal_semaphores = [timeline];
+            let command_buffers = pending_submissions
+                .iter()
+                .map(|(pending_slot, _)| slots[*pending_slot].command)
+                .collect::<Vec<_>>();
+            let mut timeline_submit = vk::TimelineSemaphoreSubmitInfo::builder()
+                .signal_semaphore_values(&signal_values)
+                .build();
+            let submit = vk::SubmitInfo::builder()
+                .command_buffers(&command_buffers)
+                .signal_semaphores(&signal_semaphores)
+                .push_next(&mut timeline_submit)
+                .build();
+            let submit_before_ns = run_start.elapsed().as_nanos();
+            let submit_start = Instant::now();
+            device.queue_submit(queue, std::slice::from_ref(&submit), vk::Fence::null())?;
+            queue_submit_ns += submit_start.elapsed().as_nanos();
+            let submit_after_ns = run_start.elapsed().as_nanos();
+            first_submit_ns.get_or_insert(submit_before_ns);
+            last_submit_ns = submit_after_ns;
+            for (pending_slot, pending_job) in pending_submissions.drain(..) {
+                slots[pending_slot].active = Some((timeline_value, pending_job));
+            }
+        }
+    }
+    let producer_result = producer.join().map_err(|_| "async producer panicked")?;
+    if let Err(message) = producer_result {
+        return Err(message.into());
+    }
+
+    for slot_index in 0..ring_depth {
+        if let Some((value, old_job_index)) = slots[slot_index].active {
+            let active_count = slots.iter().filter(|slot| slot.active.is_some()).count();
+            let (gpu_ns, output, wait_ns, slot_readback_ns, completion_ns) =
+                retire_timeline_slot(
+                    &device,
+                    timeline,
+                    &slots[slot_index],
+                    timestamp_period,
+                    value,
+                    &run_start,
+                )?;
+            slots[slot_index].active = None;
+            gpu_compute_ns += gpu_ns;
+            retire_wait_ns += wait_ns;
+            readback_ns += slot_readback_ns;
+            last_gpu_complete_ns = last_gpu_complete_ns.max(completion_ns);
+            overlap_readback_events += usize::from(active_count > 1);
+            completed_outputs.push((old_job_index, output));
+        }
+    }
+    let execution_end_ns = run_start.elapsed().as_nanos();
+    let first_submit_ns = first_submit_ns.ok_or("no async submission recorded")?;
+    let gpu_pipeline_wall_ns = last_gpu_complete_ns.saturating_sub(first_submit_ns);
+    let submit_wall_ns = last_submit_ns.saturating_sub(first_submit_ns);
+    let validation_start = Instant::now();
+    for (job_index, output) in &completed_outputs {
+        let group = &validation_base;
+        let stride = material_words(group.unit_bytes) + group.unit_bytes / 4;
+        for index in 0..records_per_batch {
+            let record = &group.records
+                [(*job_index * records_per_batch + index) % group.records.len()];
+            let payload_offset = (stride * index + 4 + material_words(group.unit_bytes)) * 4;
+            let expected = if direction == 0 {
+                &record.cipher
+            } else {
+                &record.plain
+            };
+            let actual = &output[payload_offset..payload_offset + unit_bytes];
+            if actual != expected {
+                return Err(format!(
+                    "async ring parity mismatch job={job_index} record={index} direction={direction}"
+                )
+                .into());
+            }
+        }
+    }
+    let validation_ns = validation_start.elapsed().as_nanos();
+    if completed_outputs.len() != total_batches {
+        return Err(format!(
+            "async ring completed output count mismatch: expected={total_batches} actual={}",
+            completed_outputs.len()
+        )
+        .into());
+    }
+    let payload_bytes = (total_batches * records_per_batch * unit_bytes) as f64;
+    let rate = |duration_ns: u128| {
+        if duration_ns == 0 {
+            0.0
+        } else {
+            payload_bytes * 1_000_000_000.0 / duration_ns as f64
+        }
+    };
+    let gpu_coverage = if gpu_pipeline_wall_ns == 0 {
+        0.0
+    } else {
+        100.0 * gpu_compute_ns as f64 / gpu_pipeline_wall_ns as f64
+    };
+    let timeline_value = device.get_semaphore_counter_value(timeline)?;
+    println!(
+        "ORDER038_ASYNC_RING,unit_bytes={unit_bytes},records_per_batch={records_per_batch},total_batches={total_batches},ring_depth={ring_depth},submission_width={submission_width},dispatch_groups={dispatch_groups},direction={},resident_bytes={resident_bytes},timeline_final_value={timeline_value},gpu_compute_sum_ns={gpu_compute_ns},gpu_pipeline_wall_ns={gpu_pipeline_wall_ns},submit_wall_ns={submit_wall_ns},end_to_end_ns={execution_end_ns},producer_prepare_ns={producer_prepare_ns},producer_wait_ns={producer_wait_ns},input_write_ns={input_write_ns},queue_submit_ns={queue_submit_ns},retire_wait_ns={retire_wait_ns},readback_ns={readback_ns},validation_ns={validation_ns},overlap_readback_events={overlap_readback_events},gpu_timestamp_coverage_percent={gpu_coverage:.3},gpu_compute_throughput_bytes_s={:.3},sustained_compute_throughput_bytes_s={:.3},end_to_end_throughput_bytes_s={:.3},host_input_bytes={},intermediate_device_copy_bytes=0,parity=EXACT",
+        if direction == 0 { "ENCRYPT" } else { "DECRYPT" },
+        rate(gpu_compute_ns),
+        rate(gpu_pipeline_wall_ns),
+        rate(execution_end_ns),
+        batch_bytes * total_batches,
+    );
+
+    device.device_wait_idle()?;
+    let command_handles = slots.iter().map(|slot| slot.command).collect::<Vec<_>>();
+    device.free_command_buffers(command_pool, &command_handles);
+    for slot in slots {
+        device.destroy_query_pool(slot.query_pool, None);
+        slot.buffer.destroy(&device);
+    }
+    device.destroy_semaphore(timeline, None);
+    device.destroy_command_pool(command_pool, None);
+    device.destroy_pipeline(pipeline, None);
     device.destroy_descriptor_pool(descriptor_pool, None);
     device.destroy_pipeline_layout(pipeline_layout, None);
     device.destroy_descriptor_set_layout(descriptor_layout, None);
