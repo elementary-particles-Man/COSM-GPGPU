@@ -1121,6 +1121,9 @@ pub unsafe fn run_async_ring(
         &vk::InstanceCreateInfo::builder().application_info(&app),
         None,
     )?;
+    let queue_family_override = std::env::var("COSM_ORDER039_QUEUE_FAMILY")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok());
     let (physical, queue_family) = instance
         .enumerate_physical_devices()?
         .into_iter()
@@ -1129,7 +1132,12 @@ pub unsafe fn run_async_ring(
                 .get_physical_device_queue_family_properties(device)
                 .iter()
                 .enumerate()
-                .find(|(_, properties)| properties.queue_flags.contains(vk::QueueFlags::COMPUTE))
+                .find(|(index, properties)| {
+                    properties.queue_flags.contains(vk::QueueFlags::COMPUTE)
+                        && queue_family_override
+                            .map(|wanted| *index as u32 == wanted)
+                            .unwrap_or(true)
+                })
                 .map(|(index, _)| (device, index as u32))
         })
         .ok_or("no compute Vulkan device")?;
@@ -1592,6 +1600,9 @@ pub unsafe fn run_staged_async_ring(
         &vk::InstanceCreateInfo::builder().application_info(&app),
         None,
     )?;
+    let queue_family_override = std::env::var("COSM_ORDER039_QUEUE_FAMILY")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok());
     let (physical, queue_family, dedicated_transfer_available) = instance
         .enumerate_physical_devices()?
         .into_iter()
@@ -1610,6 +1621,11 @@ pub unsafe fn run_staged_async_ring(
                     properties
                         .queue_flags
                         .contains(vk::QueueFlags::COMPUTE | vk::QueueFlags::TRANSFER)
+                })
+                .filter(|(index, _)| {
+                    queue_family_override
+                        .map(|wanted| *index as u32 == wanted)
+                        .unwrap_or(true)
                 })
                 .min_by_key(|(_, properties)| {
                     usize::from(properties.queue_flags.contains(vk::QueueFlags::GRAPHICS))

@@ -103,30 +103,103 @@ records: ORDER039_STAGED_ASYNC_RING=2, parity=EXACT lines=4,
          ORDER039_RESOURCE_SAMPLE=357
 ```
 
-## A/B interpretation
+## ORDER039 staged-memory continuation
 
-The prior ORDER038 path uses host-visible compute buffers and no device-local
-H2D/D2H staging.  Under the same nominal fixture dimensions and ring=2, the
-new path measured higher E2E throughput for 1280B ENCRYPT and 4096B ENCRYPT,
-but lower values for the corresponding DECRYPT runs.  The queue-family choice
-also changed from the earlier first-compute-family selection to the preferred
-compute+transfer family, so these observations are not a clean causal A/B and
-are not treated as a universal speedup claim.  The staged path is retained as
-an available memory architecture and must be selected by measured workload and
-direction.
+`order039_memory_ab.rs` adds a same-condition physical A/B.  Both variants use
+the same public genuine fixture, tuned WG32 shader, 32 records per batch, 64
+batches, 16 dispatch groups, the same ring depth, and queue family 1.  The
+only intended change is the storage allocation/transfer architecture.  All
+four cases completed byte-exact readback parity:
+
+| unit | direction | ring | host-visible compute sustained B/s | staged sustained B/s | staged delta | host-visible E2E B/s | staged E2E B/s |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1280 | ENCRYPT | 2 | 1,917,744.908 | 1,883,086.508 | -1.81% | 1,910,838.408 | 1,879,163.267 |
+| 1280 | DECRYPT | 2 | 1,900,030.425 | 1,884,606.147 | -0.81% | 1,895,900.822 | 1,880,681.473 |
+| 4096 | ENCRYPT | 4 | 2,216,468.129 | 2,180,380.073 | -1.63% | 2,209,155.752 | 2,172,863.161 |
+| 4096 | DECRYPT | 4 | 2,225,458.627 | 2,190,984.013 | -1.55% | 2,217,505.863 | 2,183,366.412 |
+
+The staged architecture is therefore retained as an exact, bounded option but
+is not selected as the faster path under this queue-1 workload.  Its new
+physical evidence is negative for throughput selection, not a correctness
+failure.  The A/B command must use the exact test filter
+`order039_host_visible_vs_staged_ab`; broad `--ignored` discovery also finds
+the nested legacy ORDER032 test module.
+
+`order039_memory_bandwidth.rs` separately measured transfer timestamps without
+CSE data.  With a 32 MiB buffer and four repetitions on queue family 1:
+
+| path | summed GPU time | effective rate |
+|---|---:|---:|
+| host to device-local (H2D) | 18,920,760 ns | 7,093,675,306.912 B/s |
+| device-local to device-local | 815,480 ns | 164,587,393,927.503 B/s |
+| device-local to host (D2H) | 10,383,520 ns | 12,926,033,560.873 B/s |
+
+The device exposed `16.0 GT/s PCIe x8` as both current and maximum link state.
+These are effective copy rates, not raw PCIe counters.  ROCm SMI reported GPU
+use 15%, VRAM allocation 93%, memory activity 1%, average bandwidth N/A/0,
+and another process using 12,007,731,200 bytes of VRAM during the observation;
+the shared-device condition is retained as a measurement qualifier and that
+process was not interrupted.
+
+## Exact dependency evidence for ID39 and ID164
+
+The existing shader source, not a guessed catalog mapping, establishes the
+connected chain as `[30, 220, 179, 164, 39, 123, 135, 169]`.  `main` executes
+logical layers in ascending order for ENCRYPT and in reverse order for
+DECRYPT.  Thus ID164 is the fourth logical layer and ID39 the fifth; their
+relative execution order is ID164 then ID39 for ENCRYPT and ID39 then ID164
+for DECRYPT.
+
+- ID164 (`run_sha3_512_hkdf`) performs 16 ordered Feistel rounds.  Each round
+  reads the current right half, runs the Keccak permutation over its input
+  blocks, performs the HKDF expansion into the left half, then executes a
+  buffer barrier and workgroup barrier before the half swap/next round.
+- ID39 (`run_threefish_wideblock`) also performs 16 ordered rounds.  For each
+  round lane 0 first folds all half-unit blocks through a sequential
+  Threefish-512 state, then the lanes apply per-block output work, followed by
+  a buffer/workgroup barrier and the next half swap.  The fold cannot be
+  reordered as an exact optimization merely because its inputs are separate:
+  each Threefish invocation consumes the prior nonlinear state.  No exact
+  algebraic reformulation or critical-path shortening was proved in ORDER039.
+- Across layers, the payload written by one primitive is the payload read by
+  the next.  The source barriers are true intra-workgroup visibility/order
+  constraints, while independent records and independent batches remain
+  parallel.  Existing material words are already packed in the fixture; the
+  source does not justify claiming additional secret-dependent material
+  precomputation without changing the ABI or revalidating the oracle.
+
+Per-primitive timestamps and a hardware critical-path counter were not added
+in this continuation, so exact nanosecond costs for ID39/ID164 remain
+`UNKNOWN`.  The safe optimization boundary remains cross-record/cross-batch
+work supply and transfer overlap; no cryptographic dependency was removed.
 
 ## Remaining unknowns and bottlenecks
 
 The following remain `UNKNOWN` in this order: active compute units, active
 wavefronts, active lane ratio, VALU/SALU utilization, achieved occupancy,
-VGPR/SGPR counts, spill/scratch, actual VRAM/PCIe bandwidth, GPU clock,
-critical-path length, p50/p95/p99 latency, and per-primitive cost.  The
+VGPR/SGPR counts, spill/scratch, raw VRAM/PCIe transfer counters, GPU clock,
+critical-path length, p50/p95/p99 latency, and per-primitive cost.  Effective
+copy rates and PCIe link identity are now measured by the dedicated probe, but
+they must not be reported as raw hardware bandwidth counters.  The
 physical path also remains limited to the existing genuine eight-layer shader
 and its current canonical construction; all 256 IDs and all 15 construction
 families are not yet connected to this staged harness.
 
-The next optimization target is a counter-backed comparison of the staged
-path with the existing distinct path, including host retirement/readback cost,
-then a dependency-aware multi-queue or multi-chain scheduler only where the
-device exposes a safe supported path.  No transfer-only queue is available on
-the current RX 7600 XT, so introducing one would be an unsupported claim.
+The staged path is not promoted based on this A/B.  The next target is a
+counter-backed comparison with the existing distinct path, including host
+retirement/readback cost, followed by a dependency-aware multi-queue or
+multi-chain scheduler only where the device exposes a safe supported path.  No
+transfer-only queue is available on the current RX 7600 XT, so introducing one
+would be an unsupported claim.
+
+## New evidence
+
+```text
+.scratch/order039-memory-ab-queue1.raw.log
+SHA256 e23c283bad85b62c415f7c84e90ac54ee170ccbb40395d424fecaf90d17267c3
+
+.scratch/order039-memory-bandwidth-queue1.raw.log
+SHA256 d1da4d12ddbf9de9079511618f56609b1caab0e8e637307c6ac9ff68d517aa8c
+
+.scratch/order039-rocm-smi-current.raw.log
+```
