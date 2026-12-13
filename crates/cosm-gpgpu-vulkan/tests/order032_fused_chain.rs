@@ -473,6 +473,360 @@ pub unsafe fn run_repeated_saturation(
     Ok(())
 }
 
+/// Submit a pre-recorded genuine-CSE backlog without a fence or readback
+/// between independent batches.  The same command buffer is submitted twice:
+/// once as a cold run and once after restoring the input buffers, proving the
+/// command-buffer reuse path.  This remains a physical test harness only.
+#[allow(dead_code)]
+pub unsafe fn run_continuous_backlog(
+    fixture_path: &Path,
+    shader_path: &Path,
+    unit_bytes: usize,
+    records_per_batch: usize,
+    batch_count: usize,
+    dispatch_groups: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if records_per_batch == 0 || batch_count == 0 || dispatch_groups == 0 {
+        return Err("continuous backlog dimensions must be non-zero".into());
+    }
+    if usize::try_from(dispatch_groups).unwrap_or(usize::MAX) > records_per_batch {
+        return Err("dispatch groups exceed records per batch".into());
+    }
+    let base = parse_fixture(fixture_path, unit_bytes)
+        .into_iter()
+        .find(|group| group.records.len() == 512)
+        .ok_or("missing 512-record genuine fixture")?;
+    let row_bytes = material_words(unit_bytes)
+        .checked_mul(4)
+        .and_then(|bytes| bytes.checked_add(unit_bytes))
+        .ok_or("row size overflow")?;
+    let batch_bytes = 16usize
+        .checked_add(records_per_batch.checked_mul(row_bytes).ok_or("batch size overflow")?)
+        .ok_or("batch size overflow")?;
+    let total_bytes = batch_bytes
+        .checked_mul(batch_count)
+        .ok_or("backlog size overflow")?;
+    const RESIDENT_CAPACITY: usize = 256 * 1024 * 1024;
+    if total_bytes > RESIDENT_CAPACITY {
+        return Err(format!(
+            "backlog exceeds validated 256 MiB contract: unit={unit_bytes} batches={batch_count} bytes={total_bytes}"
+        )
+        .into());
+    }
+
+    let direction = std::env::var("COSM_ORDER037_DIRECTION")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(0);
+    if direction > 1 {
+        return Err("direction must be 0 or 1".into());
+    }
+
+    let mut groups = Vec::with_capacity(batch_count);
+    for batch in 0..batch_count {
+        let mut records = Vec::with_capacity(records_per_batch);
+        for index in 0..records_per_batch {
+            let source = &base.records[(batch * records_per_batch + index) % base.records.len()];
+            records.push(Record {
+                material: source.material.clone(),
+                plain: source.plain.clone(),
+                cipher: source.cipher.clone(),
+            });
+        }
+        groups.push(Group { unit_bytes, records });
+    }
+    let inputs = groups
+        .iter()
+        .map(|group| packed_input(group, direction))
+        .collect::<Vec<_>>();
+
+    let entry = Entry::load()?;
+    let app_name = CString::new("cosm-order037")?;
+    let engine_name = CString::new("cosm-gpgpu")?;
+    let app = vk::ApplicationInfo::builder()
+        .application_name(&app_name)
+        .engine_name(&engine_name)
+        .api_version(vk::API_VERSION_1_1);
+    let instance = entry.create_instance(
+        &vk::InstanceCreateInfo::builder().application_info(&app),
+        None,
+    )?;
+    let (physical, queue_family) = instance
+        .enumerate_physical_devices()?
+        .into_iter()
+        .find_map(|device| {
+            instance
+                .get_physical_device_queue_family_properties(device)
+                .iter()
+                .enumerate()
+                .find(|(_, properties)| properties.queue_flags.contains(vk::QueueFlags::COMPUTE))
+                .map(|(index, _)| (device, index as u32))
+        })
+        .ok_or("no compute Vulkan device")?;
+    let queue_info = [vk::DeviceQueueCreateInfo::builder()
+        .queue_family_index(queue_family)
+        .queue_priorities(&[1.0])
+        .build()];
+    let device = instance.create_device(
+        physical,
+        &vk::DeviceCreateInfo::builder().queue_create_infos(&queue_info),
+        None,
+    )?;
+    let queue = device.get_device_queue(queue_family, 0);
+    let descriptor_binding = [vk::DescriptorSetLayoutBinding::builder()
+        .binding(0)
+        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(1)
+        .stage_flags(vk::ShaderStageFlags::COMPUTE)
+        .build()];
+    let descriptor_layout = device.create_descriptor_set_layout(
+        &vk::DescriptorSetLayoutCreateInfo::builder().bindings(&descriptor_binding),
+        None,
+    )?;
+    let set_layouts = [descriptor_layout];
+    let pipeline_layout = device.create_pipeline_layout(
+        &vk::PipelineLayoutCreateInfo::builder().set_layouts(&set_layouts),
+        None,
+    )?;
+    let buffers = inputs
+        .iter()
+        .map(|input| create_buffer(&instance, &device, physical, input))
+        .collect::<Vec<_>>();
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(batch_count as u32)
+        .build()];
+    let descriptor_pool = device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(batch_count as u32)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let descriptor_sets = device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&vec![descriptor_layout; batch_count]),
+    )?;
+    let buffer_infos = buffers
+        .iter()
+        .map(|buffer| {
+            vk::DescriptorBufferInfo::builder()
+                .buffer(buffer.buffer)
+                .offset(0)
+                .range(buffer.size)
+                .build()
+        })
+        .collect::<Vec<_>>();
+    let writes = descriptor_sets
+        .iter()
+        .zip(buffer_infos.iter())
+        .map(|(descriptor_set, buffer_info)| {
+            vk::WriteDescriptorSet::builder()
+                .dst_set(*descriptor_set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(std::slice::from_ref(buffer_info))
+                .build()
+        })
+        .collect::<Vec<_>>();
+    device.update_descriptor_sets(&writes, &[]);
+
+    let shader_bytes = std::fs::read(shader_path)?;
+    let code = ash::util::read_spv(&mut Cursor::new(shader_bytes))?;
+    let module = device.create_shader_module(
+        &vk::ShaderModuleCreateInfo::builder().code(&code),
+        None,
+    )?;
+    let name = CString::new("main")?;
+    let stage = vk::PipelineShaderStageCreateInfo::builder()
+        .stage(vk::ShaderStageFlags::COMPUTE)
+        .module(module)
+        .name(&name);
+    let pipeline = device
+        .create_compute_pipelines(
+            vk::PipelineCache::null(),
+            &[vk::ComputePipelineCreateInfo::builder()
+                .stage(stage.build())
+                .layout(pipeline_layout)
+                .build()],
+            None,
+        )
+        .map_err(|(_, error)| error)?[0];
+    device.destroy_shader_module(module, None);
+
+    let query_count = batch_count.checked_mul(2).ok_or("query count overflow")?;
+    let query_pool = device.create_query_pool(
+        &vk::QueryPoolCreateInfo::builder()
+            .query_type(vk::QueryType::TIMESTAMP)
+            .query_count(query_count as u32),
+        None,
+    )?;
+    let command_pool = device.create_command_pool(
+        &vk::CommandPoolCreateInfo::builder()
+            .queue_family_index(queue_family)
+            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+        None,
+    )?;
+    let command = device.allocate_command_buffers(
+        &vk::CommandBufferAllocateInfo::builder()
+            .command_pool(command_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1),
+    )?[0];
+    let record_start = Instant::now();
+    device.begin_command_buffer(command, &vk::CommandBufferBeginInfo::builder())?;
+    device.cmd_reset_query_pool(command, query_pool, 0, query_count as u32);
+    device.cmd_bind_pipeline(command, vk::PipelineBindPoint::COMPUTE, pipeline);
+    for (index, descriptor_set) in descriptor_sets.iter().enumerate() {
+        device.cmd_write_timestamp(
+            command,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            query_pool,
+            (index * 2) as u32,
+        );
+        device.cmd_bind_descriptor_sets(
+            command,
+            vk::PipelineBindPoint::COMPUTE,
+            pipeline_layout,
+            0,
+            &[*descriptor_set],
+            &[],
+        );
+        device.cmd_dispatch(command, dispatch_groups, 1, 1);
+        device.cmd_write_timestamp(
+            command,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            query_pool,
+            (index * 2 + 1) as u32,
+        );
+    }
+    device.end_command_buffer(command)?;
+    let command_record_ns = record_start.elapsed().as_nanos();
+    let fence = device.create_fence(&vk::FenceCreateInfo::default(), None)?;
+    let command_buffers = [command];
+    let submit = [vk::SubmitInfo::builder()
+        .command_buffers(&command_buffers)
+        .build()];
+    let properties = instance.get_physical_device_properties(physical);
+
+    for repetition in 0..2usize {
+        let restore_start = Instant::now();
+        if repetition != 0 {
+            for (buffer, input) in buffers.iter().zip(inputs.iter()) {
+                let mapped = device.map_memory(
+                    buffer.memory,
+                    0,
+                    buffer.size,
+                    vk::MemoryMapFlags::empty(),
+                )?;
+                std::ptr::copy_nonoverlapping(input.as_ptr(), mapped.cast(), input.len());
+                device.unmap_memory(buffer.memory);
+            }
+        }
+        let restore_ns = restore_start.elapsed().as_nanos();
+        if repetition != 0 {
+            device.reset_fences(&[fence])?;
+        }
+        let submit_start = Instant::now();
+        device.queue_submit(queue, &submit, fence)?;
+        let queue_submit_ns = submit_start.elapsed().as_nanos();
+        let wait_start = Instant::now();
+        device.wait_for_fences(&[fence], true, u64::MAX)?;
+        let fence_wait_ns = wait_start.elapsed().as_nanos();
+        let submit_to_fence_ns = submit_start.elapsed().as_nanos();
+        let mut timestamps = vec![0u64; query_count];
+        device.get_query_pool_results(
+            query_pool,
+            0,
+            query_count as u32,
+            &mut timestamps,
+            vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
+        )?;
+        let timestamp_period = properties.limits.timestamp_period as f64;
+        let mut gpu_sum_ns = 0u128;
+        for index in 0..batch_count {
+            gpu_sum_ns += ((timestamps[index * 2 + 1]
+                .wrapping_sub(timestamps[index * 2]) as f64)
+                * timestamp_period)
+                .round() as u128;
+        }
+        let gpu_span_ns = ((timestamps[query_count - 1]
+            .wrapping_sub(timestamps[0]) as f64)
+            * timestamp_period)
+            .round() as u128;
+        let gpu_gap_ns = gpu_span_ns.saturating_sub(gpu_sum_ns);
+        let readback_start = Instant::now();
+        for (group, buffer) in groups.iter().zip(buffers.iter()) {
+            let output = read_buffer(&device, buffer);
+            let stride = material_words(group.unit_bytes) + group.unit_bytes / 4;
+            for (index, record) in group.records.iter().enumerate() {
+                let payload_offset = (stride * index + 4 + material_words(group.unit_bytes)) * 4;
+                let expected = if direction == 0 {
+                    &record.cipher
+                } else {
+                    &record.plain
+                };
+                let actual = &output[payload_offset..payload_offset + group.unit_bytes];
+                if actual != expected {
+                    return Err(format!(
+                        "continuous parity mismatch batch={index} direction={direction}"
+                    )
+                    .into());
+                }
+            }
+        }
+        let readback_ns = readback_start.elapsed().as_nanos();
+        let end_to_end_ns = submit_to_fence_ns + readback_ns;
+        let payload_bytes = (records_per_batch * batch_count * unit_bytes) as f64;
+        let rate = |duration_ns: u128| {
+            if duration_ns == 0 {
+                0.0
+            } else {
+                payload_bytes * 1_000_000_000.0 / duration_ns as f64
+            }
+        };
+        println!(
+            "ORDER037_CONTINUOUS,phase={},unit_bytes={},records_per_batch={},batch_count={},total_records={},dispatch_groups={},direction={},gpu_sum_ns={},gpu_span_ns={},gpu_gap_ns={},queue_submit_ns={},fence_wait_ns={},submit_to_fence_ns={},readback_ns={},end_to_end_ns={},command_record_ns={},restore_ns={},gpu_throughput_bytes_s={:.3},submit_fence_throughput_bytes_s={:.3},end_to_end_throughput_bytes_s={:.3},intermediate_device_copy_bytes=0,parity=EXACT",
+            if repetition == 0 { "COLD" } else { "STEADY_REUSED_COMMAND" },
+            unit_bytes,
+            records_per_batch,
+            batch_count,
+            records_per_batch * batch_count,
+            dispatch_groups,
+            if direction == 0 { "ENCRYPT" } else { "DECRYPT" },
+            gpu_sum_ns,
+            gpu_span_ns,
+            gpu_gap_ns,
+            queue_submit_ns,
+            fence_wait_ns,
+            submit_to_fence_ns,
+            readback_ns,
+            end_to_end_ns,
+            command_record_ns,
+            restore_ns,
+            rate(gpu_span_ns),
+            rate(submit_to_fence_ns),
+            rate(end_to_end_ns),
+        );
+    }
+
+    device.device_wait_idle()?;
+    device.destroy_fence(fence, None);
+    device.free_command_buffers(command_pool, &[command]);
+    device.destroy_command_pool(command_pool, None);
+    device.destroy_query_pool(query_pool, None);
+    device.destroy_pipeline(pipeline, None);
+    for buffer in buffers {
+        buffer.destroy(&device);
+    }
+    device.destroy_descriptor_pool(descriptor_pool, None);
+    device.destroy_pipeline_layout(pipeline_layout, None);
+    device.destroy_descriptor_set_layout(descriptor_layout, None);
+    device.destroy_device(None);
+    instance.destroy_instance(None);
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires physical Vulkan device, explicit public fixture, and ORDER032 fused SPIR-V"]
 fn order032_genuine_fused_physical() {
