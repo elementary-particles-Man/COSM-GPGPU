@@ -17,12 +17,14 @@ use std::time::Instant;
 
 const IDS: [u8; 8] = [30, 220, 179, 164, 39, 123, 135, 169];
 
+#[derive(Clone)]
 struct Record {
     material: Vec<u8>,
     plain: Vec<u8>,
     cipher: Vec<u8>,
 }
 
+#[derive(Clone)]
 struct Group {
     unit_bytes: usize,
     records: Vec<Record>,
@@ -40,6 +42,20 @@ struct AsyncRingSlot {
     command: vk::CommandBuffer,
     query_pool: vk::QueryPool,
     active: Option<(u64, usize)>,
+}
+
+struct StagedRingSlot {
+    compute_buffer: GpuBuffer,
+    input_staging: PersistentHostBuffer,
+    output_staging: PersistentHostBuffer,
+    command: vk::CommandBuffer,
+    query_pool: vk::QueryPool,
+    active: Option<(u64, usize)>,
+}
+
+struct PersistentHostBuffer {
+    buffer: GpuBuffer,
+    mapped: *mut u8,
 }
 
 struct PreparedAsyncBatch {
@@ -163,6 +179,97 @@ fn host_memory_type(
         .expect("host-visible coherent Vulkan memory")
 }
 
+unsafe fn create_buffer_with_properties(
+    instance: &Instance,
+    device: &Device,
+    physical: vk::PhysicalDevice,
+    size: vk::DeviceSize,
+    usage: vk::BufferUsageFlags,
+    properties: vk::MemoryPropertyFlags,
+) -> GpuBuffer {
+    let info = vk::BufferCreateInfo::builder()
+        .size(size)
+        .usage(usage)
+        .sharing_mode(vk::SharingMode::EXCLUSIVE);
+    let buffer = device.create_buffer(&info, None).unwrap();
+    let requirements = device.get_buffer_memory_requirements(buffer);
+    let memory_properties = instance.get_physical_device_memory_properties(physical);
+    let memory_type_index = (0..memory_properties.memory_type_count)
+        .find(|&index| {
+            (requirements.memory_type_bits & (1 << index)) != 0
+                && memory_properties.memory_types[index as usize]
+                    .property_flags
+                    .contains(properties)
+        })
+        .expect("requested Vulkan memory properties");
+    let allocation = vk::MemoryAllocateInfo::builder()
+        .allocation_size(requirements.size)
+        .memory_type_index(memory_type_index);
+    let memory = device.allocate_memory(&allocation, None).unwrap();
+    device.bind_buffer_memory(buffer, memory, 0).unwrap();
+    GpuBuffer {
+        buffer,
+        memory,
+        size,
+    }
+}
+
+unsafe fn create_device_local_buffer(
+    instance: &Instance,
+    device: &Device,
+    physical: vk::PhysicalDevice,
+    size: vk::DeviceSize,
+) -> GpuBuffer {
+    create_buffer_with_properties(
+        instance,
+        device,
+        physical,
+        size,
+        vk::BufferUsageFlags::STORAGE_BUFFER
+            | vk::BufferUsageFlags::TRANSFER_SRC
+            | vk::BufferUsageFlags::TRANSFER_DST,
+        vk::MemoryPropertyFlags::DEVICE_LOCAL,
+    )
+}
+
+unsafe fn create_persistent_host_buffer(
+    instance: &Instance,
+    device: &Device,
+    physical: vk::PhysicalDevice,
+    size: vk::DeviceSize,
+    usage: vk::BufferUsageFlags,
+) -> PersistentHostBuffer {
+    let buffer = create_buffer_with_properties(
+        instance,
+        device,
+        physical,
+        size,
+        usage,
+        vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+    );
+    let mapped = device
+        .map_memory(buffer.memory, 0, buffer.size, vk::MemoryMapFlags::empty())
+        .unwrap()
+        .cast();
+    PersistentHostBuffer { buffer, mapped }
+}
+
+unsafe fn write_persistent_buffer(buffer: &PersistentHostBuffer, bytes: &[u8]) {
+    assert_eq!(bytes.len(), buffer.buffer.size as usize);
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.mapped, bytes.len());
+}
+
+unsafe fn read_persistent_buffer(buffer: &PersistentHostBuffer) -> Vec<u8> {
+    let mut out = vec![0u8; buffer.buffer.size as usize];
+    std::ptr::copy_nonoverlapping(buffer.mapped.cast_const(), out.as_mut_ptr(), out.len());
+    out
+}
+
+unsafe fn destroy_persistent_host_buffer(buffer: PersistentHostBuffer, device: &Device) {
+    device.unmap_memory(buffer.buffer.memory);
+    buffer.buffer.destroy(device);
+}
+
 unsafe fn create_buffer(
     instance: &Instance,
     device: &Device,
@@ -250,6 +357,53 @@ unsafe fn retire_timeline_slot(
     let readback_ns = readback_start.elapsed().as_nanos();
     Ok((
         gpu_ns,
+        output,
+        wait_ns,
+        readback_ns,
+        completion_offset_ns,
+    ))
+}
+
+unsafe fn retire_staged_timeline_slot(
+    device: &Device,
+    timeline: vk::Semaphore,
+    slot: &StagedRingSlot,
+    timestamp_period: f64,
+    value: u64,
+    run_start: &Instant,
+) -> Result<(u128, u128, u128, Vec<u8>, u128, u128, u128), Box<dyn std::error::Error>> {
+    let semaphores = [timeline];
+    let values = [value];
+    let wait_info = vk::SemaphoreWaitInfo::builder()
+        .semaphores(&semaphores)
+        .values(&values);
+    let wait_start = Instant::now();
+    device.wait_semaphores(&wait_info, u64::MAX)?;
+    let wait_ns = wait_start.elapsed().as_nanos();
+    let completion_offset_ns = run_start.elapsed().as_nanos();
+
+    let mut timestamps = [0u64; 6];
+    device.get_query_pool_results(
+        slot.query_pool,
+        0,
+        6,
+        &mut timestamps,
+        vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
+    )?;
+    let elapsed = |start: usize, end: usize| {
+        ((timestamps[end].wrapping_sub(timestamps[start]) as f64) * timestamp_period).round()
+            as u128
+    };
+    let h2d_ns = elapsed(0, 1);
+    let compute_ns = elapsed(2, 3);
+    let d2h_ns = elapsed(4, 5);
+    let readback_start = Instant::now();
+    let output = read_persistent_buffer(&slot.output_staging);
+    let readback_ns = readback_start.elapsed().as_nanos();
+    Ok((
+        h2d_ns,
+        compute_ns,
+        d2h_ns,
         output,
         wait_ns,
         readback_ns,
@@ -1360,6 +1514,595 @@ pub unsafe fn run_async_ring(
     for slot in slots {
         device.destroy_query_pool(slot.query_pool, None);
         slot.buffer.destroy(&device);
+    }
+    device.destroy_semaphore(timeline, None);
+    device.destroy_command_pool(command_pool, None);
+    device.destroy_pipeline(pipeline, None);
+    device.destroy_descriptor_pool(descriptor_pool, None);
+    device.destroy_pipeline_layout(pipeline_layout, None);
+    device.destroy_descriptor_set_layout(descriptor_layout, None);
+    device.destroy_device(None);
+    instance.destroy_instance(None);
+    Ok(())
+}
+
+/// Run the same genuine-CSE ring with separate host-visible staging buffers and
+/// a device-local compute buffer per slot.  The command buffer owns the full
+/// H2D -> compute -> D2H sequence, so the host never maps active compute
+/// memory and no intermediate result is copied through the host.
+#[allow(dead_code)]
+pub unsafe fn run_staged_async_ring(
+    fixture_path: &Path,
+    shader_path: &Path,
+    unit_bytes: usize,
+    records_per_batch: usize,
+    total_batches: usize,
+    ring_depth: usize,
+    dispatch_groups: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if records_per_batch == 0 || total_batches == 0 || ring_depth == 0 || dispatch_groups == 0 {
+        return Err("staged async ring dimensions must be non-zero".into());
+    }
+    if usize::try_from(dispatch_groups).unwrap_or(usize::MAX) > records_per_batch {
+        return Err("dispatch groups exceed records per batch".into());
+    }
+    let producer_base = parse_fixture(fixture_path, unit_bytes)
+        .into_iter()
+        .find(|group| group.records.len() == 512)
+        .ok_or("missing 512-record genuine fixture")?;
+    let validation_base = producer_base.clone();
+    let row_bytes = material_words(unit_bytes)
+        .checked_mul(4)
+        .and_then(|bytes| bytes.checked_add(unit_bytes))
+        .ok_or("batch row size overflow")?;
+    let batch_bytes = 16usize
+        .checked_add(
+            records_per_batch
+                .checked_mul(row_bytes)
+                .ok_or("staged batch size overflow")?,
+        )
+        .ok_or("staged batch size overflow")?;
+    const RESIDENT_CAPACITY: usize = 256 * 1024 * 1024;
+    let resident_bytes = batch_bytes
+        .checked_mul(ring_depth)
+        .ok_or("staged resident size overflow")?;
+    if resident_bytes > RESIDENT_CAPACITY {
+        return Err(format!(
+            "staged ring exceeds validated 256 MiB contract: unit={unit_bytes} ring={ring_depth} bytes={resident_bytes}"
+        )
+        .into());
+    }
+    let direction = std::env::var("COSM_ORDER039_DIRECTION")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(0);
+    if direction > 1 {
+        return Err("direction must be 0 or 1".into());
+    }
+    let ring_depth_u32 = u32::try_from(ring_depth).map_err(|_| "ring depth exceeds u32")?;
+
+    let entry = Entry::load()?;
+    let app_name = CString::new("cosm-order039")?;
+    let engine_name = CString::new("cosm-gpgpu")?;
+    let app = vk::ApplicationInfo::builder()
+        .application_name(&app_name)
+        .engine_name(&engine_name)
+        .api_version(vk::API_VERSION_1_2);
+    let instance = entry.create_instance(
+        &vk::InstanceCreateInfo::builder().application_info(&app),
+        None,
+    )?;
+    let (physical, queue_family, dedicated_transfer_available) = instance
+        .enumerate_physical_devices()?
+        .into_iter()
+        .find_map(|device| {
+            let queue_properties = instance.get_physical_device_queue_family_properties(device);
+            let dedicated_transfer_available = queue_properties.iter().any(|properties| {
+                properties.queue_flags.contains(vk::QueueFlags::TRANSFER)
+                    && !properties
+                        .queue_flags
+                        .intersects(vk::QueueFlags::COMPUTE | vk::QueueFlags::GRAPHICS)
+            });
+            let queue_family = queue_properties
+                .iter()
+                .enumerate()
+                .filter(|(_, properties)| {
+                    properties
+                        .queue_flags
+                        .contains(vk::QueueFlags::COMPUTE | vk::QueueFlags::TRANSFER)
+                })
+                .min_by_key(|(_, properties)| {
+                    usize::from(properties.queue_flags.contains(vk::QueueFlags::GRAPHICS))
+                })
+                .map(|(index, _)| index as u32);
+            queue_family.map(|index| (device, index, dedicated_transfer_available))
+        })
+        .ok_or("no compute+transfer Vulkan queue")?;
+    let mut supported_timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+    let mut supported_features = vk::PhysicalDeviceFeatures2::default();
+    supported_features.p_next = &mut supported_timeline
+        as *mut vk::PhysicalDeviceTimelineSemaphoreFeatures
+        as *mut std::ffi::c_void;
+    instance.get_physical_device_features2(physical, &mut supported_features);
+    if supported_timeline.timeline_semaphore != vk::TRUE {
+        return Err("timeline semaphore feature unavailable".into());
+    }
+    let queue_info = [vk::DeviceQueueCreateInfo::builder()
+        .queue_family_index(queue_family)
+        .queue_priorities(&[1.0])
+        .build()];
+    let mut enabled_timeline =
+        vk::PhysicalDeviceTimelineSemaphoreFeatures::builder().timeline_semaphore(true);
+    let device = instance.create_device(
+        physical,
+        &vk::DeviceCreateInfo::builder()
+            .queue_create_infos(&queue_info)
+            .push_next(&mut enabled_timeline),
+        None,
+    )?;
+    let queue = device.get_device_queue(queue_family, 0);
+    let descriptor_binding = [vk::DescriptorSetLayoutBinding::builder()
+        .binding(0)
+        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(1)
+        .stage_flags(vk::ShaderStageFlags::COMPUTE)
+        .build()];
+    let descriptor_layout = device.create_descriptor_set_layout(
+        &vk::DescriptorSetLayoutCreateInfo::builder().bindings(&descriptor_binding),
+        None,
+    )?;
+    let set_layouts = [descriptor_layout];
+    let pipeline_layout = device.create_pipeline_layout(
+        &vk::PipelineLayoutCreateInfo::builder().set_layouts(&set_layouts),
+        None,
+    )?;
+    let shader_bytes = std::fs::read(shader_path)?;
+    let code = ash::util::read_spv(&mut Cursor::new(shader_bytes))?;
+    let module =
+        device.create_shader_module(&vk::ShaderModuleCreateInfo::builder().code(&code), None)?;
+    let name = CString::new("main")?;
+    let stage = vk::PipelineShaderStageCreateInfo::builder()
+        .stage(vk::ShaderStageFlags::COMPUTE)
+        .module(module)
+        .name(&name);
+    let pipeline = device
+        .create_compute_pipelines(
+            vk::PipelineCache::null(),
+            &[vk::ComputePipelineCreateInfo::builder()
+                .stage(stage.build())
+                .layout(pipeline_layout)
+                .build()],
+            None,
+        )
+        .map_err(|(_, error)| error)?[0];
+    device.destroy_shader_module(module, None);
+
+    let pool_sizes = [vk::DescriptorPoolSize::builder()
+        .ty(vk::DescriptorType::STORAGE_BUFFER)
+        .descriptor_count(ring_depth_u32)
+        .build()];
+    let descriptor_pool = device.create_descriptor_pool(
+        &vk::DescriptorPoolCreateInfo::builder()
+            .max_sets(ring_depth_u32)
+            .pool_sizes(&pool_sizes),
+        None,
+    )?;
+    let descriptor_sets = device.allocate_descriptor_sets(
+        &vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&vec![descriptor_layout; ring_depth]),
+    )?;
+    let command_pool = device.create_command_pool(
+        &vk::CommandPoolCreateInfo::builder()
+            .queue_family_index(queue_family)
+            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+        None,
+    )?;
+    let commands = device.allocate_command_buffers(
+        &vk::CommandBufferAllocateInfo::builder()
+            .command_pool(command_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(ring_depth_u32),
+    )?;
+    let query_pools = (0..ring_depth)
+        .map(|_| {
+            device
+                .create_query_pool(
+                    &vk::QueryPoolCreateInfo::builder()
+                        .query_type(vk::QueryType::TIMESTAMP)
+                        .query_count(6),
+                    None,
+                )
+                .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut slots = Vec::with_capacity(ring_depth);
+    for ((descriptor_set, command), query_pool) in descriptor_sets
+        .into_iter()
+        .zip(commands.into_iter())
+        .zip(query_pools)
+    {
+        let compute_buffer =
+            create_device_local_buffer(&instance, &device, physical, batch_bytes as vk::DeviceSize);
+        let input_staging = create_persistent_host_buffer(
+            &instance,
+            &device,
+            physical,
+            batch_bytes as vk::DeviceSize,
+            vk::BufferUsageFlags::TRANSFER_SRC,
+        );
+        let output_staging = create_persistent_host_buffer(
+            &instance,
+            &device,
+            physical,
+            batch_bytes as vk::DeviceSize,
+            vk::BufferUsageFlags::TRANSFER_DST,
+        );
+        let descriptor_info = [vk::DescriptorBufferInfo::builder()
+            .buffer(compute_buffer.buffer)
+            .offset(0)
+            .range(compute_buffer.size)
+            .build()];
+        let writes = [vk::WriteDescriptorSet::builder()
+            .dst_set(descriptor_set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+            .buffer_info(&descriptor_info)
+            .build()];
+        device.update_descriptor_sets(&writes, &[]);
+
+        device.begin_command_buffer(command, &vk::CommandBufferBeginInfo::builder())?;
+        device.cmd_reset_query_pool(command, query_pool, 0, 6);
+        let host_to_transfer = vk::BufferMemoryBarrier::builder()
+            .src_access_mask(vk::AccessFlags::HOST_WRITE)
+            .dst_access_mask(vk::AccessFlags::TRANSFER_READ)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .buffer(input_staging.buffer.buffer)
+            .offset(0)
+            .size(input_staging.buffer.size)
+            .build();
+        device.cmd_pipeline_barrier(
+            command,
+            vk::PipelineStageFlags::HOST,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::DependencyFlags::empty(),
+            &[],
+            &[host_to_transfer],
+            &[],
+        );
+        device.cmd_write_timestamp(command, vk::PipelineStageFlags::TRANSFER, query_pool, 0);
+        let h2d_region = vk::BufferCopy::builder().size(batch_bytes as u64).build();
+        device.cmd_copy_buffer(
+            command,
+            input_staging.buffer.buffer,
+            compute_buffer.buffer,
+            &[h2d_region],
+        );
+        device.cmd_write_timestamp(command, vk::PipelineStageFlags::TRANSFER, query_pool, 1);
+        let transfer_to_compute = vk::BufferMemoryBarrier::builder()
+            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .dst_access_mask(vk::AccessFlags::SHADER_READ | vk::AccessFlags::SHADER_WRITE)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .buffer(compute_buffer.buffer)
+            .offset(0)
+            .size(compute_buffer.size)
+            .build();
+        device.cmd_pipeline_barrier(
+            command,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            vk::DependencyFlags::empty(),
+            &[],
+            &[transfer_to_compute],
+            &[],
+        );
+        device.cmd_write_timestamp(
+            command,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            query_pool,
+            2,
+        );
+        device.cmd_bind_pipeline(command, vk::PipelineBindPoint::COMPUTE, pipeline);
+        device.cmd_bind_descriptor_sets(
+            command,
+            vk::PipelineBindPoint::COMPUTE,
+            pipeline_layout,
+            0,
+            &[descriptor_set],
+            &[],
+        );
+        device.cmd_dispatch(command, dispatch_groups, 1, 1);
+        device.cmd_write_timestamp(
+            command,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            query_pool,
+            3,
+        );
+        let compute_to_transfer = vk::BufferMemoryBarrier::builder()
+            .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+            .dst_access_mask(vk::AccessFlags::TRANSFER_READ)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .buffer(compute_buffer.buffer)
+            .offset(0)
+            .size(compute_buffer.size)
+            .build();
+        device.cmd_pipeline_barrier(
+            command,
+            vk::PipelineStageFlags::COMPUTE_SHADER,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::DependencyFlags::empty(),
+            &[],
+            &[compute_to_transfer],
+            &[],
+        );
+        device.cmd_write_timestamp(command, vk::PipelineStageFlags::TRANSFER, query_pool, 4);
+        let d2h_region = vk::BufferCopy::builder().size(batch_bytes as u64).build();
+        device.cmd_copy_buffer(
+            command,
+            compute_buffer.buffer,
+            output_staging.buffer.buffer,
+            &[d2h_region],
+        );
+        device.cmd_write_timestamp(command, vk::PipelineStageFlags::TRANSFER, query_pool, 5);
+        let transfer_to_host = vk::BufferMemoryBarrier::builder()
+            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .dst_access_mask(vk::AccessFlags::HOST_READ)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .buffer(output_staging.buffer.buffer)
+            .offset(0)
+            .size(output_staging.buffer.size)
+            .build();
+        device.cmd_pipeline_barrier(
+            command,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::PipelineStageFlags::HOST,
+            vk::DependencyFlags::empty(),
+            &[],
+            &[transfer_to_host],
+            &[],
+        );
+        device.end_command_buffer(command)?;
+        slots.push(StagedRingSlot {
+            compute_buffer,
+            input_staging,
+            output_staging,
+            command,
+            query_pool,
+            active: None,
+        });
+    }
+
+    let mut semaphore_type_info = vk::SemaphoreTypeCreateInfo::builder()
+        .semaphore_type(vk::SemaphoreType::TIMELINE)
+        .initial_value(0)
+        .build();
+    let timeline = device.create_semaphore(
+        &vk::SemaphoreCreateInfo::builder().push_next(&mut semaphore_type_info),
+        None,
+    )?;
+    let (sender, receiver) =
+        sync_channel::<PreparedAsyncBatch>(ring_depth.saturating_mul(2).max(1));
+    let producer = thread::spawn(move || {
+        for job_index in 0..total_batches {
+            let prepare_start = Instant::now();
+            let mut records = Vec::with_capacity(records_per_batch);
+            for index in 0..records_per_batch {
+                let source = &producer_base.records
+                    [(job_index * records_per_batch + index) % producer_base.records.len()];
+                records.push(Record {
+                    material: source.material.clone(),
+                    plain: source.plain.clone(),
+                    cipher: source.cipher.clone(),
+                });
+            }
+            let input = packed_input(
+                &Group {
+                    unit_bytes,
+                    records,
+                },
+                direction,
+            );
+            sender
+                .send(PreparedAsyncBatch {
+                    job_index,
+                    input,
+                    prepare_ns: prepare_start.elapsed().as_nanos(),
+                })
+                .map_err(|_| "staged producer consumer disconnected")?;
+        }
+        Ok::<(), &'static str>(())
+    });
+    let run_start = Instant::now();
+    let properties = instance.get_physical_device_properties(physical);
+    let timestamp_period = properties.limits.timestamp_period as f64;
+    let mut first_submit_ns = None;
+    let mut last_submit_ns = 0u128;
+    let mut last_gpu_complete_ns = 0u128;
+    let mut producer_prepare_ns = 0u128;
+    let mut producer_wait_ns = 0u128;
+    let mut input_write_ns = 0u128;
+    let mut queue_submit_ns = 0u128;
+    let mut retire_wait_ns = 0u128;
+    let mut readback_ns = 0u128;
+    let mut gpu_h2d_ns = 0u128;
+    let mut gpu_compute_ns = 0u128;
+    let mut gpu_d2h_ns = 0u128;
+    let mut overlap_readback_events = 0usize;
+    let mut completed_outputs = Vec::with_capacity(total_batches);
+    let submission_width = (ring_depth / 2).max(1);
+    let mut pending_submissions = Vec::<(usize, usize)>::with_capacity(submission_width);
+    let mut timeline_value = 0u64;
+
+    for job_index in 0..total_batches {
+        let receive_start = Instant::now();
+        let prepared = receiver
+            .recv()
+            .map_err(|_| "staged producer disconnected before all batches")?;
+        producer_wait_ns += receive_start.elapsed().as_nanos();
+        if prepared.job_index != job_index {
+            return Err(format!(
+                "staged producer order mismatch: expected={job_index} actual={}",
+                prepared.job_index
+            )
+            .into());
+        }
+        producer_prepare_ns += prepared.prepare_ns;
+        let slot_index = job_index % ring_depth;
+        if let Some((value, old_job_index)) = slots[slot_index].active {
+            let active_count = slots.iter().filter(|slot| slot.active.is_some()).count();
+            let (h2d_ns, compute_ns, d2h_ns, output, wait_ns, slot_readback_ns, completion_ns) =
+                retire_staged_timeline_slot(
+                    &device,
+                    timeline,
+                    &slots[slot_index],
+                    timestamp_period,
+                    value,
+                    &run_start,
+                )?;
+            slots[slot_index].active = None;
+            gpu_h2d_ns += h2d_ns;
+            gpu_compute_ns += compute_ns;
+            gpu_d2h_ns += d2h_ns;
+            retire_wait_ns += wait_ns;
+            readback_ns += slot_readback_ns;
+            last_gpu_complete_ns = last_gpu_complete_ns.max(completion_ns);
+            overlap_readback_events += usize::from(active_count > 1);
+            completed_outputs.push((old_job_index, output));
+        }
+        let input_write_start = Instant::now();
+        write_persistent_buffer(&slots[slot_index].input_staging, &prepared.input);
+        input_write_ns += input_write_start.elapsed().as_nanos();
+        pending_submissions.push((slot_index, job_index));
+        if pending_submissions.len() == submission_width || job_index + 1 == total_batches {
+            timeline_value += 1;
+            let signal_values = [timeline_value];
+            let signal_semaphores = [timeline];
+            let command_buffers = pending_submissions
+                .iter()
+                .map(|(pending_slot, _)| slots[*pending_slot].command)
+                .collect::<Vec<_>>();
+            let mut timeline_submit = vk::TimelineSemaphoreSubmitInfo::builder()
+                .signal_semaphore_values(&signal_values)
+                .build();
+            let submit = vk::SubmitInfo::builder()
+                .command_buffers(&command_buffers)
+                .signal_semaphores(&signal_semaphores)
+                .push_next(&mut timeline_submit)
+                .build();
+            let submit_before_ns = run_start.elapsed().as_nanos();
+            let submit_start = Instant::now();
+            device.queue_submit(queue, std::slice::from_ref(&submit), vk::Fence::null())?;
+            queue_submit_ns += submit_start.elapsed().as_nanos();
+            let submit_after_ns = run_start.elapsed().as_nanos();
+            first_submit_ns.get_or_insert(submit_before_ns);
+            last_submit_ns = submit_after_ns;
+            for (pending_slot, pending_job) in pending_submissions.drain(..) {
+                slots[pending_slot].active = Some((timeline_value, pending_job));
+            }
+        }
+    }
+    let producer_result = producer.join().map_err(|_| "staged producer panicked")?;
+    if let Err(message) = producer_result {
+        return Err(message.into());
+    }
+    for slot_index in 0..ring_depth {
+        if let Some((value, old_job_index)) = slots[slot_index].active {
+            let active_count = slots.iter().filter(|slot| slot.active.is_some()).count();
+            let (h2d_ns, compute_ns, d2h_ns, output, wait_ns, slot_readback_ns, completion_ns) =
+                retire_staged_timeline_slot(
+                    &device,
+                    timeline,
+                    &slots[slot_index],
+                    timestamp_period,
+                    value,
+                    &run_start,
+                )?;
+            slots[slot_index].active = None;
+            gpu_h2d_ns += h2d_ns;
+            gpu_compute_ns += compute_ns;
+            gpu_d2h_ns += d2h_ns;
+            retire_wait_ns += wait_ns;
+            readback_ns += slot_readback_ns;
+            last_gpu_complete_ns = last_gpu_complete_ns.max(completion_ns);
+            overlap_readback_events += usize::from(active_count > 1);
+            completed_outputs.push((old_job_index, output));
+        }
+    }
+    let execution_end_ns = run_start.elapsed().as_nanos();
+    let first_submit_ns = first_submit_ns.ok_or("no staged submission recorded")?;
+    let gpu_pipeline_wall_ns = last_gpu_complete_ns.saturating_sub(first_submit_ns);
+    let submit_wall_ns = last_submit_ns.saturating_sub(first_submit_ns);
+    let validation_start = Instant::now();
+    for (job_index, output) in &completed_outputs {
+        let stride = material_words(validation_base.unit_bytes) + validation_base.unit_bytes / 4;
+        for index in 0..records_per_batch {
+            let record = &validation_base.records
+                [(*job_index * records_per_batch + index) % validation_base.records.len()];
+            let payload_offset = (stride * index + 4 + material_words(unit_bytes)) * 4;
+            let expected = if direction == 0 {
+                &record.cipher
+            } else {
+                &record.plain
+            };
+            let actual = &output[payload_offset..payload_offset + unit_bytes];
+            if actual != expected {
+                return Err(format!(
+                    "staged ring parity mismatch job={job_index} record={index} direction={direction}"
+                )
+                .into());
+            }
+        }
+    }
+    let validation_ns = validation_start.elapsed().as_nanos();
+    if completed_outputs.len() != total_batches {
+        return Err(format!(
+            "staged ring completed output count mismatch: expected={total_batches} actual={}",
+            completed_outputs.len()
+        )
+        .into());
+    }
+    let payload_bytes = (total_batches * records_per_batch * unit_bytes) as f64;
+    let rate = |duration_ns: u128| {
+        if duration_ns == 0 {
+            0.0
+        } else {
+            payload_bytes * 1_000_000_000.0 / duration_ns as f64
+        }
+    };
+    let gpu_coverage = if gpu_pipeline_wall_ns == 0 {
+        0.0
+    } else {
+        100.0 * gpu_compute_ns as f64 / gpu_pipeline_wall_ns as f64
+    };
+    let timeline_value = device.get_semaphore_counter_value(timeline)?;
+    println!(
+        "ORDER039_STAGED_ASYNC_RING,unit_bytes={unit_bytes},records_per_batch={records_per_batch},total_batches={total_batches},ring_depth={ring_depth},submission_width={submission_width},dispatch_groups={dispatch_groups},direction={},resident_bytes={resident_bytes},device_local_compute_bytes={},staging_input_bytes={},staging_output_bytes={},timeline_final_value={timeline_value},gpu_h2d_sum_ns={gpu_h2d_ns},gpu_compute_sum_ns={gpu_compute_ns},gpu_d2h_sum_ns={gpu_d2h_ns},gpu_pipeline_wall_ns={gpu_pipeline_wall_ns},submit_wall_ns={submit_wall_ns},end_to_end_ns={execution_end_ns},producer_prepare_ns={producer_prepare_ns},producer_wait_ns={producer_wait_ns},input_write_ns={input_write_ns},queue_submit_ns={queue_submit_ns},retire_wait_ns={retire_wait_ns},readback_ns={readback_ns},validation_ns={validation_ns},overlap_readback_events={overlap_readback_events},gpu_timestamp_coverage_percent={gpu_coverage:.3},gpu_h2d_throughput_bytes_s={:.3},gpu_compute_throughput_bytes_s={:.3},gpu_d2h_throughput_bytes_s={:.3},sustained_compute_throughput_bytes_s={:.3},end_to_end_throughput_bytes_s={:.3},host_input_bytes={},host_output_bytes={},intermediate_device_copy_bytes=0,queue_family_index={queue_family},dedicated_transfer_queue_available={},queue_mode=COMPUTE_TRANSFER_SHARED,parity=EXACT",
+        if direction == 0 { "ENCRYPT" } else { "DECRYPT" },
+        batch_bytes * ring_depth,
+        batch_bytes * ring_depth,
+        batch_bytes * ring_depth,
+        rate(gpu_h2d_ns),
+        rate(gpu_compute_ns),
+        rate(gpu_d2h_ns),
+        rate(gpu_pipeline_wall_ns),
+        rate(execution_end_ns),
+        batch_bytes * total_batches,
+        batch_bytes * total_batches,
+        if dedicated_transfer_available { "true" } else { "false" },
+    );
+
+    device.device_wait_idle()?;
+    let command_handles = slots.iter().map(|slot| slot.command).collect::<Vec<_>>();
+    device.free_command_buffers(command_pool, &command_handles);
+    for slot in slots {
+        device.destroy_query_pool(slot.query_pool, None);
+        destroy_persistent_host_buffer(slot.input_staging, &device);
+        destroy_persistent_host_buffer(slot.output_staging, &device);
+        slot.compute_buffer.destroy(&device);
     }
     device.destroy_semaphore(timeline, None);
     device.destroy_command_pool(command_pool, None);
