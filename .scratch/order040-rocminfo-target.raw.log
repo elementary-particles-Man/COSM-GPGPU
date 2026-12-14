@@ -1,0 +1,11 @@
+  Name:                    AMD Ryzen 7 5700X 8-Core Processor 
+  Marketing Name:          AMD Ryzen 7 5700X 8-Core Processor 
+  Vendor Name:             CPU                                
+  Compute Unit:            16                                 
+  Name:                    gfx1102                            
+  Marketing Name:          AMD Radeon RX 7600 XT              
+  Vendor Name:             AMD                                
+  Compute Unit:            32                                 
+  Wavefront Size:          32(0x20)                           
+    ISA 1                    
+      Name:                    amdgcn-amd-amdhsa--gfx1102         

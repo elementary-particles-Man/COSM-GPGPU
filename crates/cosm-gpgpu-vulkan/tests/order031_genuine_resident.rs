@@ -292,6 +292,9 @@ unsafe fn run_group(
         &vk::InstanceCreateInfo::builder().application_info(&app),
         None,
     )?;
+    let queue_family_override = std::env::var("COSM_ORDER040_QUEUE_FAMILY")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok());
     let physical = instance
         .enumerate_physical_devices()?
         .into_iter()
@@ -300,10 +303,21 @@ unsafe fn run_group(
                 .get_physical_device_queue_family_properties(device)
                 .iter()
                 .enumerate()
-                .find(|(_, props)| props.queue_flags.contains(vk::QueueFlags::COMPUTE))
+                .find(|(index, props)| {
+                    props.queue_flags.contains(vk::QueueFlags::COMPUTE)
+                        && queue_family_override
+                            .map(|wanted| *index as u32 == wanted)
+                            .unwrap_or(true)
+                })
                 .map(|(index, _)| (device, index as u32))
         })
         .ok_or("no compute Vulkan device")?;
+    println!(
+        "ORDER040_ACTUAL_QUEUE,queue_family_index={},queue_flags={:?}",
+        physical.1,
+        instance.get_physical_device_queue_family_properties(physical.0)[physical.1 as usize]
+            .queue_flags
+    );
     let queue_info = [vk::DeviceQueueCreateInfo::builder()
         .queue_family_index(physical.1)
         .queue_priorities(&[1.0])
@@ -583,6 +597,39 @@ unsafe fn run_group(
     device.destroy_descriptor_set_layout(descriptor_layout, None);
     device.destroy_device(None);
     instance.destroy_instance(None);
+    Ok(())
+}
+
+/// Repeat the existing exact distinct-pipeline recorder under a new
+/// distribution-measurement contract.  The helper is intentionally exposed
+/// only to the ORDER040 test module; it does not alter the production Vulkan
+/// backend or select a production route.
+pub unsafe fn run_order040_distribution(
+    root: &Path,
+    fixture: &Path,
+    unit_bytes: usize,
+    count: usize,
+    repetitions: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if repetitions == 0 || count == 0 {
+        return Err("ORDER040 repetitions and count must be non-zero".into());
+    }
+    let groups = parse_fixture(fixture, unit_bytes);
+    let group = groups
+        .iter()
+        .find(|group| group.records.len() == count)
+        .ok_or_else(|| format!("fixture has no count={count} group for unit={unit_bytes}"))?;
+    for sample in 0..repetitions {
+        for direction in [Direction::Encrypt, Direction::Decrypt] {
+            println!(
+                "ORDER040_SAMPLE_BEGIN,unit_bytes={unit_bytes},count={count},sample={sample},direction={direction:?}"
+            );
+            run_group(root, group, direction)?;
+            println!(
+                "ORDER040_SAMPLE_END,unit_bytes={unit_bytes},count={count},sample={sample},direction={direction:?},parity=EXACT"
+            );
+        }
+    }
     Ok(())
 }
 

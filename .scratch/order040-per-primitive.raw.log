@@ -1,0 +1,248 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running tests/order040_per_primitive.rs (target/debug/deps/order040_per_primitive-6e8caa2c7d31ab9a)
+
+running 1 test
+test order040_per_primitive_distribution ... ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=0,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=0,gpu_ns=1925240
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=1,gpu_ns=4006920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=2,gpu_ns=2224600
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=3,gpu_ns=9057960
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=4,gpu_ns=13043680
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=5,gpu_ns=10638840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=6,gpu_ns=6898120
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=7,gpu_ns=3730760
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=33102774,throughput_bytes_s=20406714.387,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=0,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=0,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=7,gpu_ns=3977120
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=6,gpu_ns=7475760
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=5,gpu_ns=13231840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=4,gpu_ns=21189320
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=3,gpu_ns=26316200
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=2,gpu_ns=18331800
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=1,gpu_ns=4084280
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=0,gpu_ns=7969400
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64461337,throughput_bytes_s=10226009.541,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=0,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=1,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=0,gpu_ns=4020200
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=1,gpu_ns=7933240
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=2,gpu_ns=4096240
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=3,gpu_ns=18257520
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=4,gpu_ns=26064120
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=5,gpu_ns=21035880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=6,gpu_ns=13585920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=7,gpu_ns=7041760
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64042678,throughput_bytes_s=10291858.100,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=1,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=1,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=7,gpu_ns=3972880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=6,gpu_ns=7458680
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=5,gpu_ns=13226480
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=4,gpu_ns=21107080
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=3,gpu_ns=26145360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=2,gpu_ns=18234720
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=1,gpu_ns=4102680
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=0,gpu_ns=8150760
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64467378,throughput_bytes_s=10225818.069,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=1,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=2,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=0,gpu_ns=4028840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=1,gpu_ns=7962400
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=2,gpu_ns=4092920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=3,gpu_ns=18228040
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=4,gpu_ns=26040200
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=5,gpu_ns=20997560
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=6,gpu_ns=13538720
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=7,gpu_ns=7049000
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=63989799,throughput_bytes_s=10298404.828,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=2,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=2,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=7,gpu_ns=3966160
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=6,gpu_ns=7470480
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=5,gpu_ns=13283560
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=4,gpu_ns=21284840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=3,gpu_ns=26292320
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=2,gpu_ns=18299280
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=1,gpu_ns=4086200
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=0,gpu_ns=8119320
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64650162,throughput_bytes_s=10193403.405,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=2,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=3,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=0,gpu_ns=4009080
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=1,gpu_ns=7924600
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=2,gpu_ns=4101960
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=3,gpu_ns=18260840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=4,gpu_ns=26085360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=5,gpu_ns=21081320
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=6,gpu_ns=13609560
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=7,gpu_ns=7040840
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64061394,throughput_bytes_s=10287328.139,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=3,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=3,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=7,gpu_ns=3967840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=6,gpu_ns=7464400
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=5,gpu_ns=13242360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=4,gpu_ns=20999560
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=3,gpu_ns=26083040
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=2,gpu_ns=18338400
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=1,gpu_ns=4088680
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=0,gpu_ns=8127400
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64689656,throughput_bytes_s=10232875.361,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=3,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=4,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=0,gpu_ns=4020840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=1,gpu_ns=7929880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=2,gpu_ns=4092280
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=3,gpu_ns=18264360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=4,gpu_ns=26053240
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=5,gpu_ns=21037720
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=6,gpu_ns=13591840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,layer=7,gpu_ns=7036920
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64030314,throughput_bytes_s=10294916.948,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=4,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=1280,count=512,sample=4,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=7,gpu_ns=3973000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=6,gpu_ns=7480040
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=5,gpu_ns=13243880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=4,gpu_ns=21070440
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=3,gpu_ns=26199920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=2,gpu_ns=18335160
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=1,gpu_ns=4078680
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,layer=0,gpu_ns=7918160
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=1280,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=64290735,throughput_bytes_s=10252777.524,host_transfer_bytes=16769152,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=1280,count=512,sample=4,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=0,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=0,gpu_ns=5758440
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=1,gpu_ns=10658080
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=2,gpu_ns=5339000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=3,gpu_ns=26205920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=4,gpu_ns=37571400
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=5,gpu_ns=33015600
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=6,gpu_ns=22230040
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=7,gpu_ns=7361360
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=83069133,throughput_bytes_s=25432959.600,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=0,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=0,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=7,gpu_ns=11556520
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=6,gpu_ns=15882640
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=5,gpu_ns=38418640
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=4,gpu_ns=63045440
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=3,gpu_ns=61017560
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=2,gpu_ns=35340880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=1,gpu_ns=5558240
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=0,gpu_ns=11619440
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=133794550,throughput_bytes_s=15717932.944,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=0,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=1,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=0,gpu_ns=12529800
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=1,gpu_ns=18997000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=2,gpu_ns=6869280
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=3,gpu_ns=53908480
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=4,gpu_ns=74072280
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=5,gpu_ns=46866320
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=6,gpu_ns=26682200
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=7,gpu_ns=7999320
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=136384004,throughput_bytes_s=15419473.391,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=1,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=1,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=7,gpu_ns=11741720
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=6,gpu_ns=16103480
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=5,gpu_ns=37997800
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=4,gpu_ns=62482520
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=3,gpu_ns=59962480
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=2,gpu_ns=34387000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=1,gpu_ns=5549960
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=0,gpu_ns=11868040
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=132766716,throughput_bytes_s=15838884.975,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=1,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=2,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=0,gpu_ns=12545360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=1,gpu_ns=19020920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=2,gpu_ns=6878400
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=3,gpu_ns=49928360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=4,gpu_ns=71224200
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=5,gpu_ns=45423720
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=6,gpu_ns=24333840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=7,gpu_ns=8382960
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=131577878,throughput_bytes_s=15982943.008,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=2,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=2,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=7,gpu_ns=11721680
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=6,gpu_ns=16042880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=5,gpu_ns=38207920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=4,gpu_ns=62560520
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=3,gpu_ns=60156360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=2,gpu_ns=34774280
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=1,gpu_ns=5608000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=0,gpu_ns=11860480
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=133170104,throughput_bytes_s=15791388.662,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=2,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=3,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=0,gpu_ns=12592640
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=1,gpu_ns=19069840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=2,gpu_ns=6880520
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=3,gpu_ns=49574000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=4,gpu_ns=70937000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=5,gpu_ns=43962920
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=6,gpu_ns=22817320
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=7,gpu_ns=8459840
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=129915430,throughput_bytes_s=16189168.417,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=3,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=3,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=7,gpu_ns=11554560
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=6,gpu_ns=15883000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=5,gpu_ns=36371560
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=4,gpu_ns=61031600
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=3,gpu_ns=60630360
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=2,gpu_ns=34870680
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=1,gpu_ns=5570400
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=0,gpu_ns=11950560
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=131758408,throughput_bytes_s=15965159.042,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=3,direction=Decrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=4,direction=Encrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=0,gpu_ns=12582400
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=1,gpu_ns=19053000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=2,gpu_ns=6875840
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=3,gpu_ns=48624480
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=4,gpu_ns=70121600
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=5,gpu_ns=43928880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=6,gpu_ns=22645240
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,layer=7,gpu_ns=8516720
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Encrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=128979037,throughput_bytes_s=16306483.056,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=4,direction=Encrypt,parity=EXACT
+ORDER040_SAMPLE_BEGIN,unit_bytes=4096,count=512,sample=4,direction=Decrypt
+ORDER040_ACTUAL_QUEUE,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=7,gpu_ns=11731960
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=6,gpu_ns=16039880
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=5,gpu_ns=36353000
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=4,gpu_ns=60962600
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=3,gpu_ns=60355800
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=2,gpu_ns=34675480
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=1,gpu_ns=5570600
+ORDER031_RESIDENT_LAYER,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,layer=0,gpu_ns=11935160
+ORDER031_RESIDENT_AB,variant=DISTINCT_PIPELINES,unit_bytes=4096,count=512,direction=Decrypt,per_layer_gpu_ns=MEASURED,end_to_end_ns=131601965,throughput_bytes_s=15980059.063,host_transfer_bytes=49930368,intermediate_host_transfer_bytes=0,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER040_SAMPLE_END,unit_bytes=4096,count=512,sample=4,direction=Decrypt,parity=EXACT
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 10.99s
+
