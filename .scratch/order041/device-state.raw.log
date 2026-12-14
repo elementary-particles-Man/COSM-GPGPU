@@ -1,0 +1,46 @@
+2026-12-15T02:54:59+09:00
+
+ROCM_SMI
+
+
+============================ ROCm System Management Interface ============================
+=============================== Current clock frequencies ================================
+GPU[0]		: dcefclk clock level: 0: (330Mhz)
+GPU[0]		: fclk clock level: 1: (1371Mhz)
+GPU[0]		: mclk clock level: 0: (96Mhz)
+GPU[0]		: sclk clock level: 1: (797Mhz)
+GPU[0]		: socclk clock level: 1: (711Mhz)
+GPU[0]		: pcie clock level: 1 (16.0GT/s x8)
+==========================================================================================
+=================================== % time GPU is busy ===================================
+GPU[0]		: GPU use (%): 15
+==========================================================================================
+=================================== Current Memory Use ===================================
+GPU[0]		: GPU Memory Allocated (VRAM%): 22
+GPU[0]		: GPU Memory Read/Write Activity (%): 1
+GPU[0]		: Memory Activity: N/A
+GPU[0]		: Avg. Memory Bandwidth: 0
+==========================================================================================
+================================== End of ROCm SMI Log ===================================
+
+ROCMINFO_GFX
+  Marketing Name:          AMD Ryzen 7 5700X 8-Core Processor 
+  Compute Unit:            16                                 
+Agent 2                  
+  Name:                    gfx1102                            
+  Marketing Name:          AMD Radeon RX 7600 XT              
+  Compute Unit:            32                                 
+  Wavefront Size:          32(0x20)                           
+      Name:                    amdgcn-amd-amdhsa--gfx1102         
+
+VULKAN_SUMMARY
+	apiVersion         = 1.4.354
+	deviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+	deviceName         = AMD Radeon RX 7600 XT (RADV NAVI33)
+	driverName         = radv
+	driverInfo         = Mesa 26.1.6-1~bpo13+1
+	apiVersion         = 1.4.354
+	deviceType         = PHYSICAL_DEVICE_TYPE_CPU
+	deviceName         = llvmpipe (LLVM 19.1.7, 256 bits)
+	driverName         = llvmpipe
+	driverInfo         = Mesa 26.1.6-1~bpo13+1 (LLVM 19.1.7)

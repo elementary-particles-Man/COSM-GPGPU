@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running tests/order041_kernel_ab.rs (target/debug/deps/order041_kernel_ab-67e17b84b7f02332)
+
+running 1 test
+ORDER041_AB_BEGIN,unit_bytes=1280,records_per_batch=32,total_batches=64,ring_depth=2,dispatch_groups=16,direction=DECRYPT,queue_family=1
+ORDER041_AB_VARIANT,variant=ID39_PARITY_BROADCAST_ID164_UNROLL,unit_bytes=1280,direction=DECRYPT,shader=/mnt/thpdoc/Develop/COSM-GPGPU/crates/cosm-gpgpu-vulkan/../../.scratch/order041/id39-parity-id164-unroll.spv
+ORDER038_ASYNC_RING,unit_bytes=1280,records_per_batch=32,total_batches=64,ring_depth=2,submission_width=1,dispatch_groups=16,direction=DECRYPT,resident_bytes=1522720,timeline_final_value=64,gpu_compute_sum_ns=1466070440,gpu_pipeline_wall_ns=1467558671,submit_wall_ns=1428950622,end_to_end_ns=1471595980,producer_prepare_ns=11698655,producer_wait_ns=1580349,input_write_ns=9512385,queue_submit_ns=2035847,retire_wait_ns=1259291455,readback_ns=197820177,validation_ns=474333,overlap_readback_events=63,gpu_timestamp_coverage_percent=99.899,gpu_compute_throughput_bytes_s=1788072.338,sustained_compute_throughput_bytes_s=1786259.079,end_to_end_throughput_bytes_s=1781358.495,host_input_bytes=48727040,intermediate_device_copy_bytes=0,parity=EXACT
+ORDER041_AB_END,unit_bytes=1280,direction=DECRYPT,parity=EXACT
+test order041_cryptographic_kernel_ab ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 5.28s
+

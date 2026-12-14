@@ -1,0 +1,35 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running tests/order041_kernel_ab.rs (target/debug/deps/order041_kernel_ab-67e17b84b7f02332)
+
+running 2 tests
+ORDER041_AB_BEGIN,unit_bytes=1280,records_per_batch=32,total_batches=64,ring_depth=2,dispatch_groups=16,direction=ENCRYPT,queue_family=1
+ORDER041_AB_VARIANT,variant=BASELINE_ORDER040,unit_bytes=1280,direction=ENCRYPT,shader=/mnt/thpdoc/Develop/COSM-GPGPU/crates/cosm-gpgpu-vulkan/../../.scratch/order035-genuine-tuned-persistent-wg32.spv
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=1,dispatch_groups=1,direction=ENCRYPT,gpu_ns=39304720,end_to_end_ns=39988249,throughput_bytes_s=32566.063,host_upload_bytes=23808,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=8960,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=1,dispatch_groups=1,direction=DECRYPT,gpu_ns=26010680,end_to_end_ns=26396305,throughput_bytes_s=49210.555,host_upload_bytes=23808,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=8960,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=16,dispatch_groups=16,direction=ENCRYPT,gpu_ns=25749200,end_to_end_ns=26329479,throughput_bytes_s=795364.516,host_upload_bytes=380688,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=143360,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=16,dispatch_groups=16,direction=DECRYPT,gpu_ns=26527440,end_to_end_ns=26935070,throughput_bytes_s=772030.773,host_upload_bytes=380688,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=143360,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=64,dispatch_groups=64,direction=ENCRYPT,gpu_ns=26202040,end_to_end_ns=26795597,throughput_bytes_s=3126474.122,host_upload_bytes=1522704,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=573440,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=64,dispatch_groups=64,direction=DECRYPT,gpu_ns=26265680,end_to_end_ns=26782492,throughput_bytes_s=3118898.882,host_upload_bytes=1522704,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=573440,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=256,dispatch_groups=256,direction=ENCRYPT,gpu_ns=33507160,end_to_end_ns=34135433,throughput_bytes_s=9779402.373,host_upload_bytes=6090768,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=2293760,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=256,dispatch_groups=256,direction=DECRYPT,gpu_ns=33636760,end_to_end_ns=34063577,throughput_bytes_s=9741723.043,host_upload_bytes=6090768,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=2293760,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=512,dispatch_groups=512,direction=ENCRYPT,gpu_ns=60915120,end_to_end_ns=61315763,throughput_bytes_s=10758576.853,host_upload_bytes=12181520,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=4587520,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+ORDER032_FUSED_AB,variant=MONOLITHIC,unit_bytes=1280,count=512,dispatch_groups=512,direction=DECRYPT,gpu_ns=61482360,end_to_end_ns=61902900,throughput_bytes_s=10659317.567,host_upload_bytes=12181520,intermediate_device_copy_bytes=0,eliminated_legacy_copy_bytes=4587520,per_layer_gpu_ns=FUSED_SINGLE_TIMESTAMP,vgpr=UNAVAILABLE,sgpr=UNAVAILABLE,spill=UNAVAILABLE,scratch=UNAVAILABLE
+test fused_harness::order032_genuine_fused_physical ... ok
+ORDER038_ASYNC_RING,unit_bytes=1280,records_per_batch=32,total_batches=64,ring_depth=2,submission_width=1,dispatch_groups=16,direction=ENCRYPT,resident_bytes=1522720,timeline_final_value=64,gpu_compute_sum_ns=1458485120,gpu_pipeline_wall_ns=1459880934,submit_wall_ns=1422067258,end_to_end_ns=1464882668,producer_prepare_ns=9462182,producer_wait_ns=1263209,input_write_ns=10324535,queue_submit_ns=1970687,retire_wait_ns=1235547163,readback_ns=215296555,validation_ns=391266,overlap_readback_events=63,gpu_timestamp_coverage_percent=99.904,gpu_compute_throughput_bytes_s=1797371.783,sustained_compute_throughput_bytes_s=1795653.289,end_to_end_throughput_bytes_s=1789522.163,host_input_bytes=48727040,intermediate_device_copy_bytes=0,parity=EXACT
+ORDER041_AB_VARIANT,variant=ID39_PARITY_BROADCAST_ID164_UNROLL,unit_bytes=1280,direction=ENCRYPT,shader=/mnt/thpdoc/Develop/COSM-GPGPU/crates/cosm-gpgpu-vulkan/../../.scratch/order041/id39-parity-id164-unroll.spv
+ORDER038_ASYNC_RING,unit_bytes=1280,records_per_batch=32,total_batches=64,ring_depth=2,submission_width=1,dispatch_groups=16,direction=ENCRYPT,resident_bytes=1522720,timeline_final_value=64,gpu_compute_sum_ns=1432892720,gpu_pipeline_wall_ns=1434349086,submit_wall_ns=1395195578,end_to_end_ns=1437429284,producer_prepare_ns=5919781,producer_wait_ns=410716,input_write_ns=11455568,queue_submit_ns=1564442,retire_wait_ns=1230552524,readback_ns=193094688,validation_ns=419219,overlap_readback_events=63,gpu_timestamp_coverage_percent=99.898,gpu_compute_throughput_bytes_s=1829474.017,sustained_compute_throughput_bytes_s=1827616.461,end_to_end_throughput_bytes_s=1823700.149,host_input_bytes=48727040,intermediate_device_copy_bytes=0,parity=EXACT
+ORDER041_AB_VARIANT,variant=ID39_NATIVE64_OUTPUT,unit_bytes=1280,direction=ENCRYPT,shader=/mnt/thpdoc/Develop/COSM-GPGPU/crates/cosm-gpgpu-vulkan/../../.scratch/order041/native64-output.spv
+
+thread 'order041_cryptographic_kernel_ab' (396310) panicked at crates/cosm-gpgpu-vulkan/tests/order041_kernel_ab.rs:89:22:
+called `Result::unwrap()` on an `Err` value: "async ring parity mismatch job=0 record=0 direction=0"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test order041_cryptographic_kernel_ab ... FAILED
+
+failures:
+
+failures:
+    order041_cryptographic_kernel_ab
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.12s
+
+error: test failed, to rerun pass `-p cosm-gpgpu-vulkan --test order041_kernel_ab`

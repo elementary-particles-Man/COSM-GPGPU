@@ -2,6 +2,9 @@
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_shuffle : require
 #extension GL_KHR_shader_subgroup_ballot : require
+#ifdef ORDER041_NATIVE64_OUTPUT
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#endif
 // Genuine unmodified Mail-derived 8-layer GPU-resident chain (ctx idx=880):
 //   [30, 220, 179, 164, 39, 123, 135, 169]
 // Zero intermediate host transfers; single workgroup (32 lanes) per unit:
@@ -124,6 +127,9 @@ uvec2 rol64(uvec2 v,uint n){
 uvec2 keccak_permute(uvec2 a,uint lane){
     uint logical=lane%25u,x=logical%5u,y=logical/5u;
     uint pi_source=(x+3u*y)%5u+5u*x;
+#ifdef ORDER041_ID164_UNROLL
+#pragma unroll
+#endif
     for(uint r=0u;r<24u;r++){
         uvec2 c=subgroupShuffle(a,x)^subgroupShuffle(a,x+5u)^
                 subgroupShuffle(a,x+10u)^subgroupShuffle(a,x+15u)^
@@ -283,6 +289,9 @@ uint big1(uint x){return ror32(x,6u)^ror32(x,11u)^ror32(x,25u);}
 #define SSTEP(W,KR) { uint t1=z+big1(e)+((e&f)^((~e)&g0))+(KR)+(W); uint t2=big0(a)+((a&b)^(a&c)^(b&c)); z=g0;g0=f;f=e;e=d+t1;d=c;c=b;b=a;a=t1+t2; }
 void sha256_compress(inout uint h[8],uint w[16]){
     uint a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g0=h[6],z=h[7];
+#ifdef ORDER041_ID164_UNROLL
+#pragma unroll
+#endif
     for(uint g=0u;g<4u;g++){
         if(g!=0u)w[0]+=small0(w[1])+w[9]+small1(w[14]); SSTEP(w[0],SHA_K[g*16u+0u]);
         if(g!=0u)w[1]+=small0(w[2])+w[10]+small1(w[15]); SSTEP(w[1],SHA_K[g*16u+1u]);
@@ -357,7 +366,13 @@ void hkdf_expand_xor(uint dig[16],bool is_64b,uint left_base,uint half_bytes){
 
 // ---------- L3: ID 164 (SHA3-512 rate=72 + HKDF-SHA256 Balanced Feistel) ----------
 void run_sha3_512_hkdf(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
+#if defined(ORDER041_ID164_FIXED_1280)
+    const uint half_bytes=640u,half_words=160u;
+#elif defined(ORDER041_ID164_FIXED_4096)
+    const uint half_bytes=2048u,half_words=512u;
+#else
     uint half_bytes=unit_bytes/2u,half_words=half_bytes/4u;
+#endif
     uint left_off=0u,right_off=half_words;
     const uint rate=72u,rate_words=9u;
     uint in_len=33u+half_bytes,last_block=in_len/rate;
@@ -430,6 +445,37 @@ void threefish512_enc(inout uvec2 x[8],uvec2 k[9],uvec2 t[3]){
     }
     tf_inject(x,k,t,18u);
 }
+#ifdef ORDER041_NATIVE64_OUTPUT
+uint64_t rol64_native_order041(uint64_t v,uint n){
+    if(n==0u)return v;
+    return (v<<n)|(v>>(64u-n));
+}
+void tf_mix64_order041(inout uint64_t a,inout uint64_t b,uint n){
+    a+=b;
+    b=rol64_native_order041(b,n)^a;
+}
+void tf_inject64_order041(inout uint64_t x[8],uint64_t k[9],uint64_t t[3],uint s){
+    for(uint i=0u;i<8u;i++)x[i]+=k[(s+i)%9u];
+    x[5]+=t[s%3u];
+    x[6]+=t[(s+1u)%3u];
+    x[7]+=uint64_t(s);
+}
+void threefish512_enc64_order041(inout uint64_t x[8],uint64_t k[9],uint64_t t[3]){
+    for(uint g=0u;g<9u;g++){
+        tf_inject64_order041(x,k,t,g*2u);
+        tf_mix64_order041(x[0],x[1],46u);tf_mix64_order041(x[2],x[3],36u);tf_mix64_order041(x[4],x[5],19u);tf_mix64_order041(x[6],x[7],37u);
+        tf_mix64_order041(x[2],x[1],33u);tf_mix64_order041(x[4],x[7],27u);tf_mix64_order041(x[6],x[5],14u);tf_mix64_order041(x[0],x[3],42u);
+        tf_mix64_order041(x[4],x[1],17u);tf_mix64_order041(x[6],x[3],49u);tf_mix64_order041(x[0],x[5],36u);tf_mix64_order041(x[2],x[7],39u);
+        tf_mix64_order041(x[6],x[1],44u);tf_mix64_order041(x[0],x[7],9u);tf_mix64_order041(x[2],x[5],54u);tf_mix64_order041(x[4],x[3],56u);
+        tf_inject64_order041(x,k,t,g*2u+1u);
+        tf_mix64_order041(x[0],x[1],39u);tf_mix64_order041(x[2],x[3],30u);tf_mix64_order041(x[4],x[5],34u);tf_mix64_order041(x[6],x[7],24u);
+        tf_mix64_order041(x[2],x[1],13u);tf_mix64_order041(x[4],x[7],50u);tf_mix64_order041(x[6],x[5],10u);tf_mix64_order041(x[0],x[3],17u);
+        tf_mix64_order041(x[4],x[1],25u);tf_mix64_order041(x[6],x[3],29u);tf_mix64_order041(x[0],x[5],39u);tf_mix64_order041(x[2],x[7],43u);
+        tf_mix64_order041(x[6],x[1],8u);tf_mix64_order041(x[0],x[7],35u);tf_mix64_order041(x[2],x[5],56u);tf_mix64_order041(x[4],x[3],22u);
+    }
+    tf_inject64_order041(x,k,t,18u);
+}
+#endif
 void run_threefish_wideblock(uint mat_base,uint unit_base,uint unit_bytes,uint dir,uint lane){
     uint half_bytes=unit_bytes/2u,half_words=half_bytes/4u,nblocks=half_bytes/64u;
     uint per_round_mat=16u+8u*nblocks;
@@ -440,11 +486,23 @@ void run_threefish_wideblock(uint mat_base,uint unit_base,uint unit_bytes,uint d
         uint tw_in_base=rbase+16u,tw_out_base=tw_in_base+4u*nblocks;
         uint lb=unit_base+left_off,rb=unit_base+right_off;
         uvec2 k[9];
+#ifdef ORDER041_ID39_PARITY_BROADCAST
+        uvec2 kp=uvec2(0u);
+        for(uint i=0u;i<8u;i++){
+            k[i]=uvec2(data.w[rbase+i*2u],data.w[rbase+i*2u+1u]);
+        }
+        if(lane==0u){
+            kp=uvec2(0xa9fc1a22u,0x1bd11bdau);
+            for(uint i=0u;i<8u;i++)kp^=k[i];
+        }
+        kp=subgroupShuffle(kp,0u);
+#else
         uvec2 kp=uvec2(0xa9fc1a22u,0x1bd11bdau);
         for(uint i=0u;i<8u;i++){
             k[i]=uvec2(data.w[rbase+i*2u],data.w[rbase+i*2u+1u]);
             kp^=k[i];
         }
+#endif
         k[8]=kp;
         if(lane==0u){
             uvec2 st[8];
@@ -471,12 +529,27 @@ void run_threefish_wideblock(uint mat_base,uint unit_base,uint unit_bytes,uint d
             t[0]=uvec2(data.w[toff],data.w[toff+1u]);
             t[1]=uvec2(data.w[toff+2u],data.w[toff+3u]);
             t[2]=t[0]^t[1];
+#ifdef ORDER041_NATIVE64_OUTPUT
+            uint64_t st64[8],k64[9],t64[3];
+            for(uint i=0u;i<8u;i++)st64[i]=packUint2x32(st[i]);
+            for(uint i=0u;i<9u;i++)k64[i]=packUint2x32(k[i]);
+            for(uint i=0u;i<3u;i++)t64[i]=packUint2x32(t[i]);
+            st64[7]^=uint64_t(lane)<<32u;
+            threefish512_enc64_order041(st64,k64,t64);
+            uint loff=lb+lane*16u;
+            for(uint i=0u;i<8u;i++){
+                uvec2 uv=unpackUint2x32(st64[i]);
+                data.w[loff+i*2u]^=uv.x;
+                data.w[loff+i*2u+1u]^=uv.y;
+            }
+#else
             threefish512_enc(st,k,t);
             uint loff=lb+lane*16u;
             for(uint i=0u;i<8u;i++){
                 data.w[loff+i*2u]^=st[i].x;
                 data.w[loff+i*2u+1u]^=st[i].y;
             }
+#endif
         }
         memoryBarrierBuffer(); barrier();
         if(step!=15u){uint t=left_off;left_off=right_off;right_off=t;}
