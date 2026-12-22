@@ -326,6 +326,7 @@ pub struct TuffGpgpuBackend {
 }
 
 const MAX_QUARANTINED_SUBMISSIONS: usize = 64;
+const MAX_QUARANTINED_BYTES: u64 = 256 * 1024 * 1024;
 
 struct TuffGpgpuBackendInner {
     state: TuffGpgpuBackendState,
@@ -621,11 +622,17 @@ impl TuffGpgpuBackend {
             return Some(GpuFallbackReason::CapabilityUnavailable);
         }
 
-        // Bound outstanding + quarantined submissions together so recovery pressure
-        // blocks new admissions instead of accumulating unbounded resources.
+        // Bound outstanding + quarantined submissions and bytes together so recovery
+        // pressure blocks new admissions instead of accumulating unbounded resources.
+        let active_bytes: u64 = inner.submissions.values().map(|s| s.size).sum();
+        let quarantined_bytes: u64 = inner.quarantined_submissions.values().map(|s| s.size).sum();
+        let reserved_bytes = active_bytes
+            .saturating_add(quarantined_bytes)
+            .saturating_add(submission.payload_len as u64);
         if inner.quarantined_submissions.len() >= MAX_QUARANTINED_SUBMISSIONS
             || inner.submissions.len().saturating_add(inner.quarantined_submissions.len())
                 >= MAX_QUARANTINED_SUBMISSIONS
+            || reserved_bytes > MAX_QUARANTINED_BYTES
         {
             return Some(GpuFallbackReason::DriverUnavailable);
         }

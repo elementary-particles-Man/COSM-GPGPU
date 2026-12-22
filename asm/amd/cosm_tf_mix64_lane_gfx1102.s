@@ -16,18 +16,22 @@ cosm_tf_mix64_lane_gfx1102:
 	s_load_b128	s[8:11], s[0:1], 0x10
 	s_waitcnt	lgkmcnt(0)
 
+	// Guard against silent truncation when upper 32 bits of uint64_t count are non-zero.
+	s_cmp_eq_u32	s11, 0
+	s_cbranch_scc0	.Ldone
+
 	// tid = s2 * 32 + v0
 	s_lshl_b32	s12, s2, 5
 	v_add_nc_u32_e32	v1, s12, v0
 
-	// if (tid >= count) return;
+	// if (tid >= count_lo) return;
 	v_cmp_lt_u32_e64	vcc_lo, v1, s10
 	s_and_saveexec_b32	s13, vcc_lo
 	s_cbranch_execz	.Ldone
 
-	// byte_off = tid << 3 (64-bit element offset)
+	// 64-bit byte_off = (uint64_t)tid << 3 -> v[2:3] (prevents 32-bit offset wrap)
 	v_lshlrev_b32_e32	v2, 3, v1
-	v_mov_b32_e32	v3, 0
+	v_lshrrev_b32_e32	v3, 29, v1
 
 	// addr_a = a + byte_off -> v[4:5]
 	v_add_co_u32	v4, vcc_lo, s4, v2

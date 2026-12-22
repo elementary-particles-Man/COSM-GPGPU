@@ -180,3 +180,6 @@ pub mod cse_fixture_reference;
 
 // Independent public-fixture shared HMAC packing candidate.
 pub mod shared_hmac;
+
+// ORDER-051: CSE-4MB cryptographic unit & UNIQUE 4 KiB x 1,024 chunk contract.
+pub mod cse_4mb;
