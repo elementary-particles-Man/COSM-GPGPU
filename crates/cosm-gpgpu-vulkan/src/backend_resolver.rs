@@ -54,22 +54,56 @@ impl GpgpuBackendResolver {
     }
 
     pub fn resolve_backend(&self, workload: GpuWorkloadClass) -> GpgpuBackendKind {
+        self.resolve_backend_checked(workload).0
+    }
+
+    /// Resolve backend with explicit authorization provenance (no silent downgrade).
+    pub fn resolve_backend_checked(
+        &self,
+        workload: GpuWorkloadClass,
+    ) -> (GpgpuBackendKind, BackendAuthorization) {
+        if !self.manifest_verified {
+            return (
+                GpgpuBackendKind::CpuFallback,
+                BackendAuthorization::ManifestNotVerified,
+            );
+        }
         let workload_allowed = self
             .allowed_workloads
             .as_ref()
             .map(|allowed| !allowed.is_empty() && allowed.contains(&workload))
             .unwrap_or(false);
-
-        if self.kernel_boundary_available && self.manifest_verified && workload_allowed {
-            return GpgpuBackendKind::KernelBoundary;
+        if !workload_allowed {
+            return (
+                GpgpuBackendKind::CpuFallback,
+                BackendAuthorization::WorkloadNotAllowed,
+            );
         }
-
-        if self.local_vulkan_allowed && self.manifest_verified && workload_allowed {
-            return GpgpuBackendKind::LocalVulkan;
+        if self.kernel_boundary_available {
+            return (
+                GpgpuBackendKind::KernelBoundary,
+                BackendAuthorization::Authorized,
+            );
         }
-
-        GpgpuBackendKind::CpuFallback
+        if self.local_vulkan_allowed {
+            return (
+                GpgpuBackendKind::LocalVulkan,
+                BackendAuthorization::Authorized,
+            );
+        }
+        (
+            GpgpuBackendKind::CpuFallback,
+            BackendAuthorization::LocalVulkanDisabled,
+        )
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackendAuthorization {
+    Authorized,
+    ManifestNotVerified,
+    WorkloadNotAllowed,
+    LocalVulkanDisabled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

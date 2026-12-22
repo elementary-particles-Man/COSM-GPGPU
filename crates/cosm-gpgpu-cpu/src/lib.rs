@@ -29,7 +29,13 @@ pub unsafe fn native_asm_xor_64(dst: *mut u64, src: *const u64, words: usize) {
     }
 }
 
-pub fn execute_cpu_native(batch: &NativeIoBatch) -> Result<NativeDispatchResult, RuntimeError> {
+/// Execute XOR-fold over validated, aligned, non-zero-free `u64` buffers.
+///
+/// # Safety
+/// - `batch.input_ptr` must be valid for reads of `batch.len_bytes` bytes.
+/// - `batch.output_ptr` must be valid for writes of `batch.len_bytes` bytes and
+///   must not partially overlap `batch.input_ptr` (exact aliasing or disjoint).
+pub unsafe fn execute_cpu_native(batch: &NativeIoBatch) -> Result<NativeDispatchResult, RuntimeError> {
     if batch.input_ptr.is_null() || batch.output_ptr.is_null() {
         return Err(RuntimeError::MissingPipeline);
     }
@@ -62,9 +68,11 @@ pub fn execute_cpu_native(batch: &NativeIoBatch) -> Result<NativeDispatchResult,
     }
 }
 
-/// Register the CPU native module only if the host CPU ISA is supported.
+/// Register the CPU native module only if an executable backend is implemented
+/// for the host CPU ISA (unimplemented `aarch64` registration is rejected).
 pub fn register_if_supported(registry: &mut NativeModuleRegistry, env: &HardwareEnvironment) -> bool {
     match env.cpu {
+        #[cfg(target_arch = "x86_64")]
         CpuIsa::X86_64 { .. } => {
             registry.register(NativeModuleDescriptor {
                 target: NativeTarget::CpuX86_64Asm,
@@ -75,16 +83,9 @@ pub fn register_if_supported(registry: &mut NativeModuleRegistry, env: &Hardware
             });
             true
         }
-        CpuIsa::Aarch64 { .. } => {
-            registry.register(NativeModuleDescriptor {
-                target: NativeTarget::CpuArm64Asm,
-                name: "cosm-gpgpu-cpu-aarch64",
-                device_index: 0,
-                compute_units: 1,
-                execute_fn: execute_cpu_native,
-            });
-            true
-        }
+        #[cfg(not(target_arch = "x86_64"))]
+        CpuIsa::X86_64 { .. } => false,
+        CpuIsa::Aarch64 { .. } => false,
         CpuIsa::Other => false,
     }
 }
@@ -116,14 +117,14 @@ mod tests {
         };
         #[cfg(target_arch = "x86_64")]
         {
-            let res = (desc.execute_fn)(&batch).unwrap();
+            let res = unsafe { (desc.execute_fn)(&batch) }.unwrap();
             assert_eq!(res.records_processed, 1);
             assert_eq!(res.target, NativeTarget::CpuX86_64Asm);
             assert_eq!(output, [0x1122_3344_5566_7788u64 ^ 0xFFFF_FFFF_FFFF_FFFFu64; 4]);
         }
         #[cfg(not(target_arch = "x86_64"))]
         {
-            assert!(matches!((desc.execute_fn)(&batch), Err(RuntimeError::MissingPipeline)));
+            assert!(matches!(unsafe { (desc.execute_fn)(&batch) }, Err(RuntimeError::MissingPipeline)));
         }
     }
 
@@ -139,7 +140,7 @@ mod tests {
             output_ptr: out.as_mut_ptr(),
             len_bytes: 32,
         };
-        assert!(execute_cpu_native(&misaligned).is_err());
+        assert!(unsafe { execute_cpu_native(&misaligned) }.is_err());
 
         let tail_bytes = NativeIoBatch {
             unit_bytes: 36,
@@ -149,7 +150,7 @@ mod tests {
             output_ptr: out.as_mut_ptr(),
             len_bytes: 36,
         };
-        assert!(execute_cpu_native(&tail_bytes).is_err());
+        assert!(unsafe { execute_cpu_native(&tail_bytes) }.is_err());
 
         let mismatch_len = NativeIoBatch {
             unit_bytes: 16,
@@ -159,6 +160,6 @@ mod tests {
             output_ptr: out.as_mut_ptr(),
             len_bytes: 32,
         };
-        assert!(execute_cpu_native(&mismatch_len).is_err());
+        assert!(unsafe { execute_cpu_native(&mismatch_len) }.is_err());
     }
 }

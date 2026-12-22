@@ -326,6 +326,7 @@ struct TuffGpgpuBackendInner {
 
     next_submission_id: u64,
     submissions: HashMap<u64, VulkanStoredSubmission>,
+    quarantined_submissions: HashMap<u64, VulkanStoredSubmission>,
     telemetry: GpuTelemetrySnapshot,
 }
 
@@ -368,6 +369,7 @@ impl TuffGpgpuBackend {
                 command_pool: vk::CommandPool::null(),
                 next_submission_id: 1,
                 submissions: HashMap::new(),
+                quarantined_submissions: HashMap::new(),
                 telemetry: GpuTelemetrySnapshot {
                     total_submissions: 0,
                     gpu_submissions: 0,
@@ -866,8 +868,35 @@ impl TuffGpgpuBackend {
         }
     }
 
+    fn reap_quarantined_submissions(inner: &mut TuffGpgpuBackendInner) {
+        let Some(device) = inner.device.clone() else {
+            return;
+        };
+        let ready_ids: Vec<u64> = inner
+            .quarantined_submissions
+            .iter()
+            .filter_map(|(&id, sub)| {
+                if sub.path != GpuExecutionPath::Gpu || sub.fence == vk::Fence::null() {
+                    return Some(id);
+                }
+                match unsafe { device.get_fence_status(sub.fence) } {
+                    Ok(true) => Some(id),
+                    _ => None,
+                }
+            })
+            .collect();
+        for id in ready_ids {
+            if let Some(sub) = inner.quarantined_submissions.remove(&id) {
+                if sub.path == GpuExecutionPath::Gpu {
+                    Self::cleanup_vulkan_submission(&device, &sub);
+                }
+            }
+        }
+    }
+
     pub fn poll_completion(&self, handle: VulkanBatchHandle) -> VulkanPollStatus {
         let mut inner = self.inner.lock();
+        Self::reap_quarantined_submissions(&mut inner);
         let now = Instant::now();
 
         let device = inner.device.as_ref().cloned();
@@ -918,15 +947,18 @@ impl TuffGpgpuBackend {
             let status = self.poll_completion(handle);
             match status {
                 VulkanPollStatus::TimedOut => {
-                    // Never destroy GPU resources while the fence is unsignaled.
+                    // Quarantine instead of destroying while the fence is unsignaled.
+                    // Reclamation runs in reap_quarantined_submissions once fence signals.
                     let snapshot = {
-                        let inner = self.inner.lock();
-                        inner.submissions.get(&handle.id).map(|sub| {
-                            (
-                                sub.workload,
-                                sub.path,
-                                Instant::now().duration_since(sub.started_at),
-                            )
+                        let mut inner = self.inner.lock();
+                        inner.submissions.remove(&handle.id).map(|sub| {
+                            let workload = sub.workload;
+                            let path = sub.path;
+                            let elapsed = Instant::now().duration_since(sub.started_at);
+                            if path == GpuExecutionPath::Gpu {
+                                inner.quarantined_submissions.insert(handle.id, sub);
+                            }
+                            (workload, path, elapsed)
                         })
                     };
                     let (workload, path, elapsed) = snapshot.unwrap_or((
@@ -1031,7 +1063,11 @@ impl Drop for TuffGpgpuBackendInner {
             unsafe {
                 device.device_wait_idle().ok();
 
-                for (_, sub) in self.submissions.drain() {
+                for (_, sub) in self
+                    .submissions
+                    .drain()
+                    .chain(self.quarantined_submissions.drain())
+                {
                     if sub.path == GpuExecutionPath::Gpu {
                         TuffGpgpuBackend::cleanup_vulkan_submission(device, &sub);
                     }

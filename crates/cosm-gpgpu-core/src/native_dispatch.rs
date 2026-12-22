@@ -55,12 +55,13 @@ pub struct PhysicalGpuDevice {
     pub isa: GpuIsa,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HardwareEnvironment {
     pub cpu: CpuIsa,
     pub gpu: GpuIsa,
     pub pci_vendor_id: u16,
     pub pci_device_id: u16,
+    pub gpus: alloc::vec::Vec<PhysicalGpuDevice>,
 }
 
 impl HardwareEnvironment {
@@ -85,6 +86,7 @@ impl HardwareEnvironment {
         let mut gpu = GpuIsa::None;
         let mut pci_vendor_id = 0u16;
         let mut pci_device_id = 0u16;
+        let mut gpus = alloc::vec::Vec::new();
 
         #[cfg(all(feature = "std", target_os = "linux"))]
         if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
@@ -102,16 +104,23 @@ impl HardwareEnvironment {
                     .ok()
                     .and_then(|s| u16::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok());
                 if let (Some(v), Some(d)) = (vendor, device) {
-                    pci_vendor_id = v;
-                    pci_device_id = d;
-                    gpu = match v {
+                    let isa = match v {
                         0x1002 => GpuIsa::AmdRdnaCdna,
                         0x10de => GpuIsa::NvidiaNative,
                         0x8086 => GpuIsa::IntelXe,
                         _ => GpuIsa::None,
                     };
-                    if gpu != GpuIsa::None {
-                        break;
+                    if isa != GpuIsa::None {
+                        gpus.push(PhysicalGpuDevice {
+                            vendor_id: v,
+                            device_id: d,
+                            isa,
+                        });
+                        if gpu == GpuIsa::None {
+                            pci_vendor_id = v;
+                            pci_device_id = d;
+                            gpu = isa;
+                        }
                     }
                 }
             }
@@ -122,11 +131,12 @@ impl HardwareEnvironment {
             gpu,
             pci_vendor_id,
             pci_device_id,
+            gpus,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeDispatcher {
     pub env: HardwareEnvironment,
     pub resolved_target: NativeTarget,
@@ -177,7 +187,11 @@ pub struct NativeDispatchResult {
     pub records_processed: u32,
 }
 
-pub type NativeExecuteFn = fn(&NativeIoBatch) -> Result<NativeDispatchResult, crate::RuntimeError>;
+/// # Safety
+/// Implementations dereferencing `NativeIoBatch::input_ptr` / `output_ptr` must
+/// uphold Rust aliasing, validity, alignment, and length contracts.
+pub type NativeExecuteFn =
+    unsafe fn(&NativeIoBatch) -> Result<NativeDispatchResult, crate::RuntimeError>;
 
 /// Prebound descriptor for an independent native execution module.
 #[derive(Clone, Copy)]
