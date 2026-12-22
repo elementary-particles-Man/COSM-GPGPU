@@ -121,24 +121,34 @@ fn load_manifest() -> Option<GpgpuRuntimeManifest> {
         .or_else(|| parse_toml_manifest(&raw))
 }
 
-fn is_valid_hex_digest(value: &str) -> bool {
+/// Validates hexadecimal digest syntax ONLY. Does NOT authenticate provenance.
+fn is_digest_syntax_valid(value: &str) -> bool {
     value.len() >= 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn is_manifest_verified(manifest: &GpgpuRuntimeManifest) -> bool {
-    manifest.gpgpu_abi_version == GPGPU_ABI_VERSION
+/// Checks authenticated trust provenance for the manifest, runtime artifact,
+/// and shader policy. Until a cryptographic signature verifier / platform trust
+/// root is wired, this MUST fail closed (never authorize from raw hex strings).
+fn verify_authenticated_provenance(manifest: &GpgpuRuntimeManifest) -> bool {
+    let _syntax_ok = manifest.gpgpu_abi_version == GPGPU_ABI_VERSION
         && manifest
             .verified_manifest_digest
             .as_deref()
-            .is_some_and(is_valid_hex_digest)
+            .is_some_and(is_digest_syntax_valid)
         && manifest
             .tuff_gpgpu_hash
             .as_deref()
-            .is_some_and(is_valid_hex_digest)
+            .is_some_and(is_digest_syntax_valid)
         && manifest
             .shader_policy_hash
             .as_deref()
-            .is_some_and(is_valid_hex_digest)
+            .is_some_and(is_digest_syntax_valid);
+    // Fail closed: syntactic hex strings alone are NOT authenticated provenance.
+    false
+}
+
+fn is_manifest_verified(manifest: &GpgpuRuntimeManifest) -> bool {
+    verify_authenticated_provenance(manifest)
 }
 
 fn parse_allowed_workloads(raw: &[String]) -> BTreeSet<GpuWorkloadClass> {
@@ -267,10 +277,18 @@ allow_local_vulkan = true
             vec!["AuditScan".to_string(), "SceneHashing".to_string()]
         );
         assert!(manifest.allow_local_vulkan);
-        assert!(is_manifest_verified(&manifest));
+        // Syntactically valid hex strings alone must NOT pass authenticated provenance.
+        assert!(manifest
+            .verified_manifest_digest
+            .as_deref()
+            .is_some_and(is_digest_syntax_valid));
+        assert!(!is_manifest_verified(&manifest));
 
         let mut bad = manifest.clone();
         bad.verified_manifest_digest = Some("short".to_string());
+        assert!(!is_digest_syntax_valid(
+            bad.verified_manifest_digest.as_deref().unwrap()
+        ));
         assert!(!is_manifest_verified(&bad));
     }
 

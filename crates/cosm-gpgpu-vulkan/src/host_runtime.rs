@@ -621,6 +621,15 @@ impl TuffGpgpuBackend {
             return Some(GpuFallbackReason::CapabilityUnavailable);
         }
 
+        // Bound outstanding + quarantined submissions together so recovery pressure
+        // blocks new admissions instead of accumulating unbounded resources.
+        if inner.quarantined_submissions.len() >= MAX_QUARANTINED_SUBMISSIONS
+            || inner.submissions.len().saturating_add(inner.quarantined_submissions.len())
+                >= MAX_QUARANTINED_SUBMISSIONS
+        {
+            return Some(GpuFallbackReason::DriverUnavailable);
+        }
+
         if submission.payload_len < self.min_batch_bytes_for_workload(submission.workload_class) {
             return Some(GpuFallbackReason::BelowBatchThreshold);
         }
