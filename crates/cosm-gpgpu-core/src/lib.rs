@@ -2,6 +2,8 @@
 
 extern crate alloc;
 
+pub mod native_dispatch;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum WorkloadClass {

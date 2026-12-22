@@ -1,0 +1,9 @@
+[workspace]
+
+[package]
+name = "cosm-gpgpu-cpu"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cosm-gpgpu-core = { path = "../cosm-gpgpu-core", features = ["std"] }

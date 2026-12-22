@@ -332,8 +332,9 @@ pub unsafe fn record_legacy_with_timestamps(
                 || binding.groups_x == 0
                 || (step == 0 && (binding.copy_source.is_some() || binding.copy_bytes != 0))
                 || (step != 0
-                    && binding.copy_bytes
-                        != u64::from(bucket.count) * u64::from(plan.kind().bytes()))
+                    && (binding.copy_source.is_none()
+                        || binding.copy_bytes
+                            != u64::from(bucket.count) * u64::from(plan.kind().bytes())))
             {
                 return Err(RecordError::InvalidBinding);
             }
@@ -438,11 +439,15 @@ pub unsafe fn record_prepared_sha256(device:&Device,cmd:vk::CommandBuffer,
     if cmd==vk::CommandBuffer::null() || binding.pipeline==vk::Pipeline::null() ||
       binding.layout==vk::PipelineLayout::null() || binding.descriptors==vk::DescriptorSet::null() ||
       binding.groups_x!=groups{return Err(RecordError::InvalidBinding);}
+    let push_words = job.push_words();
+    if push_words.len() > 4 {
+        return Err(RecordError::InvalidBinding);
+    }
     let mut bytes=[0u8;16];
-    for (i,w) in job.push_words().iter().enumerate(){bytes[i*4..i*4+4].copy_from_slice(&w.to_ne_bytes());}
+    for (i,w) in push_words.iter().enumerate(){bytes[i*4..i*4+4].copy_from_slice(&w.to_ne_bytes());}
     device.cmd_bind_pipeline(cmd,vk::PipelineBindPoint::COMPUTE,binding.pipeline);
     device.cmd_bind_descriptor_sets(cmd,vk::PipelineBindPoint::COMPUTE,binding.layout,0,&[binding.descriptors],&[]);
-    device.cmd_push_constants(cmd,binding.layout,vk::ShaderStageFlags::COMPUTE,0,&bytes[..job.push_words().len()*4]);
+    device.cmd_push_constants(cmd,binding.layout,vk::ShaderStageFlags::COMPUTE,0,&bytes[..push_words.len()*4]);
     device.cmd_dispatch(cmd,groups,1,1);
     Ok(())
 }
@@ -503,11 +508,15 @@ pub unsafe fn record_hmac_prefix(device:&Device,cmd:vk::CommandBuffer,
     if cmd==vk::CommandBuffer::null() || binding.pipeline==vk::Pipeline::null() ||
       binding.layout==vk::PipelineLayout::null() || binding.descriptors==vk::DescriptorSet::null() ||
       binding.groups_x!=groups{return Err(RecordError::InvalidBinding);}
-    let mut bytes=[0u8;16];
-    for (i,w) in job.push_words().iter().enumerate(){bytes[i*4..i*4+4].copy_from_slice(&w.to_ne_bytes());}
+    let push_words = job.push_words();
+    if push_words.len() != 1 {
+        return Err(RecordError::InvalidBinding);
+    }
+    let mut bytes=[0u8;4];
+    bytes.copy_from_slice(&push_words[0].to_ne_bytes());
     device.cmd_bind_pipeline(cmd,vk::PipelineBindPoint::COMPUTE,binding.pipeline);
     device.cmd_bind_descriptor_sets(cmd,vk::PipelineBindPoint::COMPUTE,binding.layout,0,&[binding.descriptors],&[]);
-    device.cmd_push_constants(cmd,binding.layout,vk::ShaderStageFlags::COMPUTE,0,&bytes[..4]);
+    device.cmd_push_constants(cmd,binding.layout,vk::ShaderStageFlags::COMPUTE,0,&bytes);
     device.cmd_dispatch(cmd,groups,1,1);
     Ok(())
 }

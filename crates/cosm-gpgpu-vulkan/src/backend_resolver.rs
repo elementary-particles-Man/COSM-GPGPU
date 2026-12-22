@@ -57,14 +57,14 @@ impl GpgpuBackendResolver {
         let workload_allowed = self
             .allowed_workloads
             .as_ref()
-            .map(|allowed| allowed.is_empty() || allowed.contains(&workload))
+            .map(|allowed| !allowed.is_empty() && allowed.contains(&workload))
             .unwrap_or(false);
 
         if self.kernel_boundary_available && self.manifest_verified && workload_allowed {
             return GpgpuBackendKind::KernelBoundary;
         }
 
-        if self.local_vulkan_allowed {
+        if self.local_vulkan_allowed && self.manifest_verified && workload_allowed {
             return GpgpuBackendKind::LocalVulkan;
         }
 
@@ -221,5 +221,50 @@ allow_local_vulkan = true
         );
         assert!(manifest.allow_local_vulkan);
         assert!(is_manifest_verified(&manifest));
+    }
+
+    #[test]
+    fn empty_allowed_workloads_denies_all_and_local_vulkan_requires_verification() {
+        let empty_list = GpgpuBackendResolver {
+            manifest_verified: true,
+            kernel_boundary_available: true,
+            local_vulkan_allowed: true,
+            allowed_workloads: Some(BTreeSet::new()),
+            manifest: None,
+        };
+        assert_eq!(
+            empty_list.resolve_backend(GpuWorkloadClass::AuditScan),
+            GpgpuBackendKind::CpuFallback
+        );
+
+        let mut allowed = BTreeSet::new();
+        allowed.insert(GpuWorkloadClass::AuditScan);
+        let unverified = GpgpuBackendResolver {
+            manifest_verified: false,
+            kernel_boundary_available: false,
+            local_vulkan_allowed: true,
+            allowed_workloads: Some(allowed.clone()),
+            manifest: None,
+        };
+        assert_eq!(
+            unverified.resolve_backend(GpuWorkloadClass::AuditScan),
+            GpgpuBackendKind::CpuFallback
+        );
+
+        let verified = GpgpuBackendResolver {
+            manifest_verified: true,
+            kernel_boundary_available: false,
+            local_vulkan_allowed: true,
+            allowed_workloads: Some(allowed),
+            manifest: None,
+        };
+        assert_eq!(
+            verified.resolve_backend(GpuWorkloadClass::AuditScan),
+            GpgpuBackendKind::LocalVulkan
+        );
+        assert_eq!(
+            verified.resolve_backend(GpuWorkloadClass::SceneHashing),
+            GpgpuBackendKind::CpuFallback
+        );
     }
 }

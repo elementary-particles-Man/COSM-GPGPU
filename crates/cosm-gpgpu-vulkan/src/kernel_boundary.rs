@@ -28,7 +28,7 @@ impl KernelGpgpuBoundary {
         let path = std::env::var("TUFF_GPGPU_DEVICE")
             .unwrap_or_else(|_| DEFAULT_BOUNDARY_DEVICE.to_string());
 
-        if Path::new(&path).exists() {
+        if OpenOptions::new().read(true).write(true).open(&path).is_ok() {
             GpgpuBoundaryStatus::Available
         } else {
             GpgpuBoundaryStatus::Unavailable

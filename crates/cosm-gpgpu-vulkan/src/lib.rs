@@ -856,8 +856,7 @@ impl VulkanBackend {
 
         let capabilities = VulkanBackendCapabilities {
             compute_available: true,
-            transfer_available: queue_flags.contains(vk::QueueFlags::TRANSFER)
-                || queue_flags.contains(vk::QueueFlags::COMPUTE),
+            transfer_available: queue_flags.contains(vk::QueueFlags::TRANSFER),
             driver_name: "vulkan-ash-v1".to_string(),
             device_name,
         };

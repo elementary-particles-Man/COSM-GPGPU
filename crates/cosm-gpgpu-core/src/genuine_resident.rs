@@ -228,11 +228,14 @@ impl GenuineResidentAdapter {
     }
 
     pub fn stage_layout(&self, stage: &Stage) -> Result<LegacyLayerLayout, AdapterError> {
-        stage
-            .buckets
-            .first()
-            .map(|bucket| self.layer_layout(bucket))
-            .unwrap_or(Err(AdapterError::InvalidLength))
+        let first = stage.buckets.first().ok_or(AdapterError::InvalidLength)?;
+        let expected = self.layer_layout(first)?;
+        for bucket in &stage.buckets[1..] {
+            if self.layer_layout(bucket)? != expected {
+                return Err(AdapterError::InconsistentLayer);
+            }
+        }
+        Ok(expected)
     }
 }
 

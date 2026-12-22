@@ -623,8 +623,10 @@ impl TuffGpgpuBackend {
             descriptor_pool: vk::DescriptorPool::null(),
             command_pool: vk::CommandPool::null(),
             size: submission.payload_len as vk::DeviceSize,
-            requires_zeroize: false,
-            deadline: Instant::now() + submission.timeout,
+            requires_zeroize: submission.requires_zeroize,
+            deadline: Instant::now()
+                .checked_add(submission.timeout)
+                .unwrap_or_else(Instant::now),
             completed_at: None,
             logical_item_count: submission.logical_item_count,
             started_at: Instant::now(),
@@ -768,6 +770,13 @@ impl TuffGpgpuBackend {
         unsafe { device.bind_buffer_memory(buffer, memory, 0)? };
 
         if let Some(words) = &submission.surface_words {
+            let word_bytes = words
+                .len()
+                .checked_mul(size_of::<u32>())
+                .ok_or("surface_words size overflow")?;
+            if word_bytes as vk::DeviceSize > payload_size {
+                return Err("surface_words exceed allocated Vulkan buffer size".into());
+            }
             let ptr =
                 unsafe { device.map_memory(memory, 0, payload_size, vk::MemoryMapFlags::empty())? };
             let mut slice =
@@ -886,7 +895,6 @@ impl TuffGpgpuBackend {
                     }
                     Ok(false) => {
                         if now >= sub.deadline {
-                            sub.completed_at = Some(now);
                             inner.telemetry.timeout_count += 1;
                             VulkanPollStatus::TimedOut
                         } else {
@@ -894,7 +902,6 @@ impl TuffGpgpuBackend {
                         }
                     }
                     Err(_) => {
-                        sub.completed_at = Some(now);
                         inner.telemetry.missing_count += 1;
                         VulkanPollStatus::Missing
                     }
@@ -910,7 +917,35 @@ impl TuffGpgpuBackend {
         loop {
             let status = self.poll_completion(handle);
             match status {
-                VulkanPollStatus::Completed | VulkanPollStatus::TimedOut => {
+                VulkanPollStatus::TimedOut => {
+                    // Never destroy GPU resources while the fence is unsignaled.
+                    let snapshot = {
+                        let inner = self.inner.lock();
+                        inner.submissions.get(&handle.id).map(|sub| {
+                            (
+                                sub.workload,
+                                sub.path,
+                                Instant::now().duration_since(sub.started_at),
+                            )
+                        })
+                    };
+                    let (workload, path, elapsed) = snapshot.unwrap_or((
+                        GpuWorkloadClass::BulkPrefilter,
+                        GpuExecutionPath::CpuFallback,
+                        Duration::default(),
+                    ));
+                    return VulkanBatchResult {
+                        handle,
+                        path,
+                        workload,
+                        fallback_reason: Some(GpuFallbackReason::RuntimeUnavailable),
+                        completed_at: Instant::now(),
+                        processed_bytes: 0,
+                        processed_items: 0,
+                        elapsed,
+                    };
+                }
+                VulkanPollStatus::Completed => {
                     let removed = {
                         let mut inner = self.inner.lock();
                         inner.submissions.remove(&handle.id).map(|sub| {

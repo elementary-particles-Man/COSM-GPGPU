@@ -50,7 +50,7 @@ impl SharedHmacDispatch {
         if g>max_groups||g.checked_mul(wg).is_none(){return Err(PackError::Capacity)}
         Ok(g)
     }
-    pub fn full_input_words(&self)->u64{u64::from(self.push[1])*32}
+    pub fn full_input_words(&self)->u64{self.words.len() as u64}
 }
 
 /// Split material/payload layout for the resident three-buffer candidate.
@@ -108,6 +108,7 @@ mod tests {
         let jobs=[SharedJob{template:1,tail:&a},SharedJob{template:0,tail:&b},SharedJob{template:1,tail:&c}];
         let d=SharedHmacDispatch::build(&templates,&jobs,5,1,3,70).unwrap();
         assert_eq!(d.push_words(),&[2,3,5,1]);assert_eq!(d.input_words().len(),70);
+        assert_eq!(d.full_input_words(),70);
         assert_eq!(d.output_words(),24);assert_eq!(d.groups(32,1),Ok(1));
         for (i,j) in jobs.iter().enumerate(){
             let at=64+2*i;let t=d.input_words()[at] as usize*32;

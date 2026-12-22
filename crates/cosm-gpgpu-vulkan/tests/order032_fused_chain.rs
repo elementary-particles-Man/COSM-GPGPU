@@ -11,6 +11,7 @@ use ash::{vk, Device, Entry, Instance};
 use std::ffi::CString;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Instant;
@@ -36,12 +37,73 @@ struct GpuBuffer {
     size: vk::DeviceSize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum SlotOwnership {
+    Free = 0,
+    HostWrite = 1,
+    SubmittedGpu = 2,
+    ConsumerRead = 3,
+}
+
+impl SlotOwnership {
+    fn is_legal(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Free, Self::HostWrite)
+                | (Self::HostWrite, Self::SubmittedGpu)
+                | (Self::SubmittedGpu, Self::ConsumerRead)
+                | (Self::ConsumerRead, Self::Free)
+        )
+    }
+}
+
+struct SlotOwnershipTracker {
+    state: AtomicU8,
+    transitions: AtomicUsize,
+}
+
+impl SlotOwnershipTracker {
+    fn new() -> Self {
+        Self {
+            state: AtomicU8::new(SlotOwnership::Free as u8),
+            transitions: AtomicUsize::new(0),
+        }
+    }
+
+    fn transition(&self, expected: SlotOwnership, next: SlotOwnership) -> Result<(), String> {
+        if !expected.is_legal(next) {
+            return Err(format!("illegal slot transition {:?} -> {:?}", expected, next));
+        }
+        self.state
+            .compare_exchange(
+                expected as u8,
+                next as u8,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .map_err(|actual| {
+                format!(
+                    "premature slot reuse or ownership race: expected={expected:?} actual_raw={actual} next={next:?}"
+                )
+            })?;
+        self.transitions.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn transition_count(&self) -> usize {
+        self.transitions.load(Ordering::Acquire)
+    }
+}
+
 struct AsyncRingSlot {
     buffer: GpuBuffer,
+    #[allow(dead_code)]
     descriptor_set: vk::DescriptorSet,
     command: vk::CommandBuffer,
     query_pool: vk::QueryPool,
     active: Option<(u64, usize)>,
+    ownership: SlotOwnershipTracker,
 }
 
 struct StagedRingSlot {
@@ -878,11 +940,15 @@ pub unsafe fn run_continuous_backlog(
         .map_err(|(_, error)| error)?[0];
     device.destroy_shader_module(module, None);
 
+    if batch_count == 0 {
+        return Err("batch_count must be non-zero".into());
+    }
     let query_count = batch_count.checked_mul(2).ok_or("query count overflow")?;
+    let query_count_u32 = u32::try_from(query_count).map_err(|_| "query count exceeds u32")?;
     let query_pool = device.create_query_pool(
         &vk::QueryPoolCreateInfo::builder()
             .query_type(vk::QueryType::TIMESTAMP)
-            .query_count(query_count as u32),
+            .query_count(query_count_u32),
         None,
     )?;
     let command_pool = device.create_command_pool(
@@ -1306,6 +1372,7 @@ pub unsafe fn run_async_ring(
             command,
             query_pool,
             active: None,
+            ownership: SlotOwnershipTracker::new(),
         });
     }
 
@@ -1367,6 +1434,183 @@ pub unsafe fn run_async_ring(
     let mut pending_submissions = Vec::<(usize, usize)>::with_capacity(submission_width);
     let mut timeline_value = 0u64;
 
+    let mut submit_while_readback_events = 0usize;
+    let mut readback_in_progress_max = 0usize;
+    let mut total_slot_transitions = 0usize;
+    let decoupled = std::env::var_os("COSM_ORDER046_DECOUPLED").is_some();
+    if decoupled {
+        // Explicit ownership state machine per slot:
+        // Free -> HostWrite (submitter writes input)
+        // HostWrite -> SubmittedGpu (submitter calls vkQueueSubmit; sole VkQueue owner)
+        // SubmittedGpu -> ConsumerRead (consumer completed vkWaitSemaphores + timestamps)
+        // ConsumerRead -> Free (consumer finished read_buffer; safe to recycle)
+        let (free_tx, free_rx) = std::sync::mpsc::channel::<usize>();
+        let (inflight_tx, inflight_rx) = std::sync::mpsc::channel::<(usize, u64, usize)>();
+        for i in 0..ring_depth {
+            free_tx.send(i)?;
+        }
+        let inflight_reads = AtomicUsize::new(0);
+        let active_gpu_slots = AtomicUsize::new(0);
+        let max_inflight_reads = AtomicUsize::new(0);
+        let overlap_counter = AtomicUsize::new(0);
+        let submit_overlap_counter = AtomicUsize::new(0);
+        let (c_gpu_ns, c_wait_ns, c_readback_ns, c_last_complete, c_outputs) =
+            std::thread::scope(|s| -> Result<_, String> {
+                let device_ref = &device;
+                let slots_ref = &slots;
+                let run_start_ref = &run_start;
+                let free_tx_c = free_tx.clone();
+                let inflight_reads_ref = &inflight_reads;
+                let active_gpu_slots_ref = &active_gpu_slots;
+                let max_inflight_reads_ref = &max_inflight_reads;
+                let consumer = s.spawn(move || -> Result<_, String> {
+                    let mut g_ns = 0u128;
+                    let mut w_ns = 0u128;
+                    let mut r_ns = 0u128;
+                    let mut l_comp = 0u128;
+                    let mut outs = Vec::with_capacity(total_batches);
+                    while let Ok((slot_index, val, job_index)) = inflight_rx.recv() {
+                        let slot = &slots_ref[slot_index];
+                        // Wait for GPU timeline completion and read query timestamps BEFORE
+                        // transitioning ownership to ConsumerRead for host buffer mapping.
+                        let semaphores = [timeline];
+                        let values = [val];
+                        let wait_info = vk::SemaphoreWaitInfo::builder()
+                            .semaphores(&semaphores)
+                            .values(&values);
+                        let wait_start = Instant::now();
+                        device_ref
+                            .wait_semaphores(&wait_info, u64::MAX)
+                            .map_err(|e| e.to_string())?;
+                        w_ns += wait_start.elapsed().as_nanos();
+                        let completion_ns = run_start_ref.elapsed().as_nanos();
+
+                        let mut timestamps = [0u64; 2];
+                        device_ref
+                            .get_query_pool_results(
+                                slot.query_pool,
+                                0,
+                                2,
+                                &mut timestamps,
+                                vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
+                            )
+                            .map_err(|e| e.to_string())?;
+                        let gpu_ns = ((timestamps[1].wrapping_sub(timestamps[0]) as f64)
+                            * timestamp_period)
+                            .round() as u128;
+
+                        slot.ownership
+                            .transition(SlotOwnership::SubmittedGpu, SlotOwnership::ConsumerRead)?;
+                        let current_reads =
+                            inflight_reads_ref.fetch_add(1, Ordering::AcqRel) + 1;
+                        max_inflight_reads_ref.fetch_max(current_reads, Ordering::Relaxed);
+                        let readback_start = Instant::now();
+                        let output = read_buffer(device_ref, &slot.buffer);
+                        r_ns += readback_start.elapsed().as_nanos();
+                        inflight_reads_ref.fetch_sub(1, Ordering::AcqRel);
+                        active_gpu_slots_ref.fetch_sub(1, Ordering::AcqRel);
+
+                        slot.ownership
+                            .transition(SlotOwnership::ConsumerRead, SlotOwnership::Free)?;
+                        g_ns += gpu_ns;
+                        l_comp = l_comp.max(completion_ns);
+                        free_tx_c.send(slot_index).map_err(|e| e.to_string())?;
+                        outs.push((job_index, output));
+                    }
+                    Ok((g_ns, w_ns, r_ns, l_comp, outs))
+                });
+                drop(free_tx);
+                for job_index in 0..total_batches {
+                    let receive_start = Instant::now();
+                    let prepared = receiver
+                        .recv()
+                        .map_err(|_| "async producer disconnected before all batches".to_string())?;
+                    producer_wait_ns += receive_start.elapsed().as_nanos();
+                    if prepared.job_index != job_index {
+                        return Err(format!(
+                            "producer order mismatch: expected={job_index} actual={}",
+                            prepared.job_index
+                        ));
+                    }
+                    producer_prepare_ns += prepared.prepare_ns;
+                    let slot_index = free_rx.recv().map_err(|e| e.to_string())?;
+                    let slot = &slots[slot_index];
+                    slot.ownership
+                        .transition(SlotOwnership::Free, SlotOwnership::HostWrite)?;
+
+                    let input_write_start = Instant::now();
+                    write_buffer(&device, &slot.buffer, &prepared.input);
+                    input_write_ns += input_write_start.elapsed().as_nanos();
+
+                    let active_now = active_gpu_slots.load(Ordering::Acquire);
+                    let reads_now = inflight_reads.load(Ordering::Acquire);
+                    if active_now > 0 || reads_now > 0 {
+                        overlap_counter.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if reads_now > 0 {
+                        submit_overlap_counter.fetch_add(1, Ordering::Relaxed);
+                    }
+
+                    let next_timeline_value = timeline_value
+                        .checked_add(1)
+                        .ok_or_else(|| "timeline semaphore value overflow".to_string())?;
+                    let signal_values = [next_timeline_value];
+                    let signal_semaphores = [timeline];
+                    let command_buffers = [slot.command];
+                    let mut timeline_submit = vk::TimelineSemaphoreSubmitInfo::builder()
+                        .signal_semaphore_values(&signal_values)
+                        .build();
+                    let submit = vk::SubmitInfo::builder()
+                        .command_buffers(&command_buffers)
+                        .signal_semaphores(&signal_semaphores)
+                        .push_next(&mut timeline_submit)
+                        .build();
+                    slot.ownership
+                        .transition(SlotOwnership::HostWrite, SlotOwnership::SubmittedGpu)?;
+                    active_gpu_slots.fetch_add(1, Ordering::AcqRel);
+                    let submit_before_ns = run_start.elapsed().as_nanos();
+                    let submit_start = Instant::now();
+                    let submit_res = device.queue_submit(queue, &[submit], vk::Fence::null());
+                    let submit_done_ns = run_start.elapsed().as_nanos();
+                    queue_submit_ns += submit_start.elapsed().as_nanos();
+                    if let Err(err) = submit_res {
+                        // Roll back accounting on submit failure and let consumer drain safely.
+                        active_gpu_slots.fetch_sub(1, Ordering::AcqRel);
+                        let _ = slot
+                            .ownership
+                            .transition(SlotOwnership::SubmittedGpu, SlotOwnership::ConsumerRead)
+                            .and_then(|_| {
+                                slot.ownership
+                                    .transition(SlotOwnership::ConsumerRead, SlotOwnership::Free)
+                            });
+                        return Err(err.to_string());
+                    }
+                    timeline_value = next_timeline_value;
+                    first_submit_ns.get_or_insert(submit_before_ns);
+                    last_submit_ns = submit_done_ns;
+                    inflight_tx
+                        .send((slot_index, timeline_value, job_index))
+                        .map_err(|e| e.to_string())?;
+                }
+                drop(inflight_tx);
+                consumer
+                    .join()
+                    .map_err(|_| "consumer panicked".to_string())?
+            })?;
+        let producer_result = producer.join().map_err(|_| "async producer panicked")?;
+        if let Err(message) = producer_result {
+            return Err(message.into());
+        }
+        gpu_compute_ns = c_gpu_ns;
+        retire_wait_ns = c_wait_ns;
+        readback_ns = c_readback_ns;
+        last_gpu_complete_ns = c_last_complete;
+        completed_outputs = c_outputs;
+        overlap_readback_events = overlap_counter.load(Ordering::Acquire);
+        submit_while_readback_events = submit_overlap_counter.load(Ordering::Acquire);
+        readback_in_progress_max = max_inflight_reads.load(Ordering::Acquire);
+        total_slot_transitions = slots.iter().map(|s| s.ownership.transition_count()).sum();
+    } else {
     for job_index in 0..total_batches {
         let receive_start = Instant::now();
         let prepared = receiver
@@ -1459,33 +1703,65 @@ pub unsafe fn run_async_ring(
             completed_outputs.push((old_job_index, output));
         }
     }
+    }
     let execution_end_ns = run_start.elapsed().as_nanos();
     let first_submit_ns = first_submit_ns.ok_or("no async submission recorded")?;
     let gpu_pipeline_wall_ns = last_gpu_complete_ns.saturating_sub(first_submit_ns);
     let submit_wall_ns = last_submit_ns.saturating_sub(first_submit_ns);
     let validation_start = Instant::now();
-    for (job_index, output) in &completed_outputs {
-        let group = &validation_base;
-        let stride = material_words(group.unit_bytes) + group.unit_bytes / 4;
-        for index in 0..records_per_batch {
-            let record = &group.records
-                [(*job_index * records_per_batch + index) % group.records.len()];
-            let payload_offset = (stride * index + 4 + material_words(group.unit_bytes)) * 4;
-            let expected = if direction == 0 {
-                &record.cipher
-            } else {
-                &record.plain
-            };
-            let actual = &output[payload_offset..payload_offset + unit_bytes];
-            if actual != expected {
-                return Err(format!(
-                    "async ring parity mismatch job={job_index} record={index} direction={direction}"
-                )
-                .into());
-            }
+    completed_outputs.sort_by_key(|(job_index, _)| *job_index);
+    for (expected_idx, (job_index, _)) in completed_outputs.iter().enumerate() {
+        if *job_index != expected_idx {
+            return Err(format!(
+                "async ring output order mismatch: expected={expected_idx} actual={job_index}"
+            )
+            .into());
         }
     }
+    let available_workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    let validation_workers = completed_outputs.len().min(available_workers).max(1);
+    let validation_result: Result<(), String> = std::thread::scope(|s| {
+        let chunk_size = (completed_outputs.len() + validation_workers - 1) / validation_workers;
+        let handles = completed_outputs
+            .chunks(chunk_size)
+            .map(|chunk| {
+                let group = &validation_base;
+                s.spawn(move || -> Result<(), String> {
+                    let stride = material_words(group.unit_bytes) + group.unit_bytes / 4;
+                    for (job_index, output) in chunk {
+                        for index in 0..records_per_batch {
+                            let record = &group.records
+                                [(*job_index * records_per_batch + index) % group.records.len()];
+                            let payload_offset =
+                                (stride * index + 4 + material_words(group.unit_bytes)) * 4;
+                            let expected = if direction == 0 {
+                                &record.cipher
+                            } else {
+                                &record.plain
+                            };
+                            let actual = &output[payload_offset..payload_offset + unit_bytes];
+                            if actual != expected {
+                                return Err(format!(
+                                    "async ring parity mismatch job={job_index} record={index} direction={direction}"
+                                ));
+                            }
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .collect::<Vec<_>>();
+        for handle in handles {
+            handle.join().map_err(|_| "validation worker panicked".to_string())??;
+        }
+        Ok(())
+    });
+    validation_result?;
     let validation_ns = validation_start.elapsed().as_nanos();
+    // Residual wall time not covered by GPU compute timestamps (NOT measured hardware GPU idle).
+    let pipeline_wall_residual_ns = gpu_pipeline_wall_ns.saturating_sub(gpu_compute_ns);
     if completed_outputs.len() != total_batches {
         return Err(format!(
             "async ring completed output count mismatch: expected={total_batches} actual={}",
@@ -1514,6 +1790,12 @@ pub unsafe fn run_async_ring(
         rate(gpu_pipeline_wall_ns),
         rate(execution_end_ns),
         batch_bytes * total_batches,
+    );
+    println!(
+        "ORDER046_METRICS,mode={},unit_bytes={unit_bytes},groups={dispatch_groups},direction={},ring_depth={ring_depth},total_processed_bytes={},pipeline_wall_residual_ns={pipeline_wall_residual_ns},submit_while_readback_events={submit_while_readback_events},readback_in_progress_max={readback_in_progress_max},slot_ownership_transitions={total_slot_transitions},validation_workers={validation_workers},order_verified=true,parity=EXACT",
+        if decoupled { "DECOUPLED_RING" } else { "SYNC_RING" },
+        if direction == 0 { "ENCRYPT" } else { "DECRYPT" },
+        total_batches * records_per_batch * unit_bytes,
     );
 
     device.device_wait_idle()?;
