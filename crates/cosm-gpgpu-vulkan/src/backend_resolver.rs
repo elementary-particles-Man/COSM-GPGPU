@@ -121,20 +121,24 @@ fn load_manifest() -> Option<GpgpuRuntimeManifest> {
         .or_else(|| parse_toml_manifest(&raw))
 }
 
+fn is_valid_hex_digest(value: &str) -> bool {
+    value.len() >= 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn is_manifest_verified(manifest: &GpgpuRuntimeManifest) -> bool {
     manifest.gpgpu_abi_version == GPGPU_ABI_VERSION
         && manifest
             .verified_manifest_digest
             .as_deref()
-            .is_some_and(|value| !value.is_empty())
+            .is_some_and(is_valid_hex_digest)
         && manifest
             .tuff_gpgpu_hash
             .as_deref()
-            .is_some_and(|value| !value.is_empty())
+            .is_some_and(is_valid_hex_digest)
         && manifest
             .shader_policy_hash
             .as_deref()
-            .is_some_and(|value| !value.is_empty())
+            .is_some_and(is_valid_hex_digest)
 }
 
 fn parse_allowed_workloads(raw: &[String]) -> BTreeSet<GpuWorkloadClass> {
@@ -237,24 +241,37 @@ mod tests {
         let raw = r#"
 [gpgpu]
 gpgpu_abi_version = 1
-verified_manifest_digest = "digest"
-tuff_gpgpu_hash = "runtime"
-shader_policy_hash = "shader"
+verified_manifest_digest = "0123456789abcdef0123456789abcdef"
+tuff_gpgpu_hash = "fedcba9876543210fedcba9876543210"
+shader_policy_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 allowed_workloads = ["AuditScan", "SceneHashing"]
 allow_local_vulkan = true
 "#;
 
         let manifest = parse_toml_manifest(raw).unwrap();
         assert_eq!(manifest.gpgpu_abi_version, GPGPU_ABI_VERSION);
-        assert_eq!(manifest.verified_manifest_digest.as_deref(), Some("digest"));
-        assert_eq!(manifest.tuff_gpgpu_hash.as_deref(), Some("runtime"));
-        assert_eq!(manifest.shader_policy_hash.as_deref(), Some("shader"));
+        assert_eq!(
+            manifest.verified_manifest_digest.as_deref(),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(
+            manifest.tuff_gpgpu_hash.as_deref(),
+            Some("fedcba9876543210fedcba9876543210")
+        );
+        assert_eq!(
+            manifest.shader_policy_hash.as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
         assert_eq!(
             manifest.allowed_workloads,
             vec!["AuditScan".to_string(), "SceneHashing".to_string()]
         );
         assert!(manifest.allow_local_vulkan);
         assert!(is_manifest_verified(&manifest));
+
+        let mut bad = manifest.clone();
+        bad.verified_manifest_digest = Some("short".to_string());
+        assert!(!is_manifest_verified(&bad));
     }
 
     #[test]

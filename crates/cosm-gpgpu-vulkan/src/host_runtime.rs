@@ -325,6 +325,8 @@ pub struct TuffGpgpuBackend {
     inner: Mutex<TuffGpgpuBackendInner>,
 }
 
+const MAX_QUARANTINED_SUBMISSIONS: usize = 64;
+
 struct TuffGpgpuBackendInner {
     state: TuffGpgpuBackendState,
     capabilities: TuffGpgpuBackendCapabilities,
@@ -891,6 +893,19 @@ impl TuffGpgpuBackend {
         }
     }
 
+    pub fn quarantine_count(&self) -> usize {
+        self.inner.lock().quarantined_submissions.len()
+    }
+
+    pub fn quarantine_bytes(&self) -> u64 {
+        self.inner
+            .lock()
+            .quarantined_submissions
+            .values()
+            .map(|sub| sub.size)
+            .sum()
+    }
+
     fn reap_quarantined_submissions(inner: &mut TuffGpgpuBackendInner) {
         let Some(device) = inner.device.clone() else {
             return;
@@ -981,6 +996,9 @@ impl TuffGpgpuBackend {
                     // Reclamation runs in reap_quarantined_submissions once fence signals.
                     let snapshot = {
                         let mut inner = self.inner.lock();
+                        if inner.quarantined_submissions.len() >= MAX_QUARANTINED_SUBMISSIONS {
+                            inner.state = TuffGpgpuBackendState::Faulted;
+                        }
                         inner.submissions.remove(&handle.id).map(|sub| {
                             let workload = sub.workload;
                             let path = sub.path;
