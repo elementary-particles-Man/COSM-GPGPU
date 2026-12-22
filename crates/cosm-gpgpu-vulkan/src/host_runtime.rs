@@ -189,7 +189,7 @@ impl GpgpuRuntime {
     }
 
     pub async fn submit(&self, request: GpgpuRequest) -> GpgpuResult {
-        let backend = self.resolver.resolve_backend(request.workload);
+        let (backend, auth) = self.resolver.resolve_backend_checked(request.workload);
         let request_id = NEXT_RUNTIME_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
 
         match backend {
@@ -232,22 +232,40 @@ impl GpgpuRuntime {
                     fallback_reason: result.fallback_reason,
                 }
             }
-            GpgpuBackendKind::CpuFallback => GpgpuResult {
-                request_id,
-                path: GpuExecutionPath::CpuFallback,
-                processed_bytes: request.payload_len,
-                processed_items: 1,
-                fallback_reason: Some(GpuFallbackReason::RuntimeUnavailable),
-            },
+            GpgpuBackendKind::CpuFallback => {
+                let (processed_bytes, processed_items, reason) = match auth {
+                    BackendAuthorization::ManifestNotVerified
+                    | BackendAuthorization::WorkloadNotAllowed => {
+                        (0, 0, GpuFallbackReason::SubmissionRejected)
+                    }
+                    BackendAuthorization::LocalVulkanDisabled
+                    | BackendAuthorization::Authorized => (
+                        request.payload_len,
+                        1,
+                        GpuFallbackReason::RuntimeUnavailable,
+                    ),
+                };
+                GpgpuResult {
+                    request_id,
+                    path: GpuExecutionPath::CpuFallback,
+                    processed_bytes,
+                    processed_items,
+                    fallback_reason: Some(reason),
+                }
+            }
         }
     }
 
     pub fn preclassify(&self, workload: GpuWorkloadClass, payload_len: usize) -> GpuExecutionPath {
-        let backend = self.resolver.resolve_backend(workload);
-        match backend {
-            GpgpuBackendKind::KernelBoundary => GpuExecutionPath::GpuBoundary,
-            GpgpuBackendKind::LocalVulkan => self.local_backend.preclassify(workload, payload_len),
-            GpgpuBackendKind::CpuFallback => GpuExecutionPath::CpuFallback,
+        let (backend, auth) = self.resolver.resolve_backend_checked(workload);
+        match (backend, auth) {
+            (GpgpuBackendKind::KernelBoundary, BackendAuthorization::Authorized) => {
+                GpuExecutionPath::GpuBoundary
+            }
+            (GpgpuBackendKind::LocalVulkan, BackendAuthorization::Authorized) => {
+                self.local_backend.preclassify(workload, payload_len)
+            }
+            _ => GpuExecutionPath::CpuFallback,
         }
     }
 
@@ -635,14 +653,18 @@ impl TuffGpgpuBackend {
         }
     }
 
-    fn cleanup_vulkan_submission(device: &Device, sub: &VulkanStoredSubmission) {
+    fn cleanup_vulkan_submission(device: &Device, sub: &VulkanStoredSubmission) -> bool {
         unsafe {
             if sub.requires_zeroize && sub.memory != vk::DeviceMemory::null() && sub.size > 0 {
-                if let Ok(ptr) =
-                    device.map_memory(sub.memory, 0, sub.size, vk::MemoryMapFlags::empty())
-                {
-                    std::ptr::write_bytes(ptr, 0, sub.size as usize);
-                    device.unmap_memory(sub.memory);
+                match device.map_memory(sub.memory, 0, sub.size, vk::MemoryMapFlags::empty()) {
+                    Ok(ptr) => {
+                        std::ptr::write_bytes(ptr, 0, sub.size as usize);
+                        device.unmap_memory(sub.memory);
+                    }
+                    Err(_) => {
+                        // Do not release memory or handles if required zeroize could not be confirmed.
+                        return false;
+                    }
                 }
             }
 
@@ -665,6 +687,7 @@ impl TuffGpgpuBackend {
             if sub.memory != vk::DeviceMemory::null() {
                 device.free_memory(sub.memory, None);
             }
+            true
         }
     }
 
@@ -876,19 +899,26 @@ impl TuffGpgpuBackend {
             .quarantined_submissions
             .iter()
             .filter_map(|(&id, sub)| {
-                if sub.path != GpuExecutionPath::Gpu || sub.fence == vk::Fence::null() {
+                if sub.path != GpuExecutionPath::Gpu {
                     return Some(id);
+                }
+                // Never treat a null fence as proof of GPU completion.
+                if sub.fence == vk::Fence::null() {
+                    return None;
                 }
                 match unsafe { device.get_fence_status(sub.fence) } {
                     Ok(true) => Some(id),
-                    _ => None,
+                    Ok(false) | Err(_) => None,
                 }
             })
             .collect();
         for id in ready_ids {
             if let Some(sub) = inner.quarantined_submissions.remove(&id) {
-                if sub.path == GpuExecutionPath::Gpu {
-                    Self::cleanup_vulkan_submission(&device, &sub);
+                if sub.path == GpuExecutionPath::Gpu
+                    && !Self::cleanup_vulkan_submission(&device, &sub)
+                {
+                    // Retain in quarantine if required zeroize failed.
+                    inner.quarantined_submissions.insert(id, sub);
                 }
             }
         }
@@ -1060,16 +1090,20 @@ impl TuffGpgpuBackend {
 impl Drop for TuffGpgpuBackendInner {
     fn drop(&mut self) {
         if let Some(device) = self.device.as_ref() {
+            // Only destroy GPU objects when device_wait_idle explicitly succeeds.
+            let wait_ok = unsafe { device.device_wait_idle().is_ok() };
+            if !wait_ok {
+                // Preserve handles on uncertain completion / DEVICE_LOST to prevent UAF.
+                return;
+            }
             unsafe {
-                device.device_wait_idle().ok();
-
                 for (_, sub) in self
                     .submissions
                     .drain()
                     .chain(self.quarantined_submissions.drain())
                 {
                     if sub.path == GpuExecutionPath::Gpu {
-                        TuffGpgpuBackend::cleanup_vulkan_submission(device, &sub);
+                        let _ = TuffGpgpuBackend::cleanup_vulkan_submission(device, &sub);
                     }
                 }
 

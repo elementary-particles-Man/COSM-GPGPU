@@ -68,6 +68,33 @@ pub unsafe fn execute_cpu_native(batch: &NativeIoBatch) -> Result<NativeDispatch
     }
 }
 
+/// Safe validated wrapper over `execute_cpu_native` for initialized `u64` slices.
+pub fn execute_cpu_native_slices(
+    input: &[u64],
+    output: &mut [u64],
+    unit_bytes: u32,
+    record_count: u32,
+) -> Result<NativeDispatchResult, RuntimeError> {
+    if input.len() != output.len() {
+        return Err(RuntimeError::MissingPipeline);
+    }
+    let len_bytes = input
+        .len()
+        .checked_mul(core::mem::size_of::<u64>())
+        .ok_or(RuntimeError::MissingPipeline)?;
+    let batch = NativeIoBatch {
+        unit_bytes,
+        record_count,
+        direction: 0,
+        input_ptr: input.as_ptr() as *const u8,
+        output_ptr: output.as_mut_ptr() as *mut u8,
+        len_bytes,
+    };
+    // SAFETY: `input` and `output` are live, aligned, initialized, disjoint `u64` slices
+    // of identical byte length `len_bytes`.
+    unsafe { execute_cpu_native(&batch) }
+}
+
 /// Register the CPU native module only if an executable backend is implemented
 /// for the host CPU ISA (unimplemented `aarch64` registration is rejected).
 pub fn register_if_supported(registry: &mut NativeModuleRegistry, env: &HardwareEnvironment) -> bool {
@@ -161,5 +188,21 @@ mod tests {
             len_bytes: 32,
         };
         assert!(unsafe { execute_cpu_native(&mismatch_len) }.is_err());
+    }
+
+    #[test]
+    fn safe_slice_wrapper_matches_xor_reference() {
+        let input = [0x1122_3344_5566_7788u64; 4];
+        let mut output = [0x0F0F_F0F0_AAAA_5555u64; 4];
+        #[cfg(target_arch = "x86_64")]
+        {
+            let res = execute_cpu_native_slices(&input, &mut output, 32, 1).unwrap();
+            assert_eq!(res.records_processed, 1);
+            assert_eq!(output, [0x1122_3344_5566_7788u64 ^ 0x0F0F_F0F0_AAAA_5555u64; 4]);
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            assert!(execute_cpu_native_slices(&input, &mut output, 32, 1).is_err());
+        }
     }
 }

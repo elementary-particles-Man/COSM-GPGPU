@@ -48,8 +48,9 @@ pub enum BackendPolicy {
     VulkanCompatibility,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhysicalGpuDevice {
+    pub unique_id: alloc::string::String,
     pub vendor_id: u16,
     pub device_id: u16,
     pub isa: GpuIsa,
@@ -110,17 +111,22 @@ impl HardwareEnvironment {
                         0x8086 => GpuIsa::IntelXe,
                         _ => GpuIsa::None,
                     };
-                    if isa != GpuIsa::None {
-                        gpus.push(PhysicalGpuDevice {
-                            vendor_id: v,
-                            device_id: d,
-                            isa,
-                        });
-                        if gpu == GpuIsa::None {
-                            pci_vendor_id = v;
-                            pci_device_id = d;
-                            gpu = isa;
-                        }
+                    // Preserve unique identity (distinguishes identical GPU models)
+                    // and keep unknown devices in the inventory.
+                    let bus_id = std::fs::read_link(&dev_dir)
+                        .ok()
+                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                        .unwrap_or_else(|| name_str.into_owned());
+                    gpus.push(PhysicalGpuDevice {
+                        unique_id: bus_id,
+                        vendor_id: v,
+                        device_id: d,
+                        isa,
+                    });
+                    if isa != GpuIsa::None && gpu == GpuIsa::None {
+                        pci_vendor_id = v;
+                        pci_device_id = d;
+                        gpu = isa;
                     }
                 }
             }
