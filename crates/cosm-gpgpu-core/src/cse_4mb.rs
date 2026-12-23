@@ -9,7 +9,6 @@
 //! private CSE cryptographic primitives and the authoritative UNIQUE queue live
 //! in their respective upstream repositories.
 
-use alloc::vec;
 use alloc::vec::Vec;
 
 pub const CSE_4MB_UNIT_BYTES: usize = 4 * 1024 * 1024; // 4,194,304
@@ -19,6 +18,7 @@ pub const CHUNKS_PER_CSE_4MB_UNIT: usize = CSE_4MB_UNIT_BYTES / UNIQUE_QUEUE_CHU
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChunkError {
     InvalidUnitLength,
+    AllocationFailed,
     InvalidChunkLength,
     InvalidChunkIndex,
     DuplicateChunk,
@@ -47,7 +47,7 @@ pub fn split_cse_4mb_unit<'a>(
     let mut chunks = Vec::new();
     chunks
         .try_reserve_exact(CHUNKS_PER_CSE_4MB_UNIT)
-        .map_err(|_| ChunkError::InvalidUnitLength)?;
+        .map_err(|_| ChunkError::AllocationFailed)?;
     for idx in 0..CHUNKS_PER_CSE_4MB_UNIT {
         let start = idx * UNIQUE_QUEUE_CHUNK_BYTES;
         let end = start + UNIQUE_QUEUE_CHUNK_BYTES;
@@ -70,13 +70,22 @@ pub struct Cse4MbReassembler {
 }
 
 impl Cse4MbReassembler {
-    pub fn new(unit_id: u64) -> Self {
-        Self {
+    pub fn try_new(unit_id: u64) -> Result<Self, ChunkError> {
+        let mut buffer = Vec::new();
+        buffer
+            .try_reserve_exact(CSE_4MB_UNIT_BYTES)
+            .map_err(|_| ChunkError::AllocationFailed)?;
+        buffer.resize(CSE_4MB_UNIT_BYTES, 0u8);
+        Ok(Self {
             unit_id,
             received: [false; CHUNKS_PER_CSE_4MB_UNIT],
             received_count: 0,
-            buffer: vec![0u8; CSE_4MB_UNIT_BYTES],
-        }
+            buffer,
+        })
+    }
+
+    pub fn new(unit_id: u64) -> Self {
+        Self::try_new(unit_id).expect("CSE-4MB reassembly buffer allocation failed")
     }
 
     pub fn push_chunk(&mut self, chunk: UniqueQueueChunk<'_>) -> Result<(), ChunkError> {
@@ -123,9 +132,23 @@ mod tests {
     use super::*;
 
     fn synthetic_4mb(seed: u8) -> Vec<u8> {
-        (0..CSE_4MB_UNIT_BYTES)
-            .map(|i| seed.wrapping_add((i as u8).wrapping_mul(31)).wrapping_add((i >> 12) as u8))
-            .collect()
+        // Embed the full 16-bit chunk index directly in the first 2 bytes of every
+        // chunk plus offset-mixed bytes so all 1,024 chunks are guaranteed distinct.
+        let mut out = Vec::with_capacity(CSE_4MB_UNIT_BYTES);
+        for chunk_idx in 0..CHUNKS_PER_CSE_4MB_UNIT {
+            let id = (chunk_idx as u16).to_le_bytes();
+            out.push(id[0] ^ seed);
+            out.push(id[1] ^ seed.wrapping_mul(3));
+            for off in 2..UNIQUE_QUEUE_CHUNK_BYTES {
+                out.push(
+                    seed.wrapping_add((chunk_idx as u8).wrapping_mul(17))
+                        .wrapping_add((off as u8).wrapping_mul(31))
+                        ^ ((chunk_idx >> 8) as u8)
+                        ^ ((off >> 8) as u8),
+                );
+            }
+        }
+        out
     }
 
     #[test]
@@ -141,14 +164,29 @@ mod tests {
         let orig = synthetic_4mb(0x5A);
         let chunks = split_cse_4mb_unit(42, &orig).unwrap();
         assert_eq!(chunks.len(), 1_024);
-        let mut r = Cse4MbReassembler::new(42);
-        // Push in reverse order to verify ordering by chunk_index.
-        for chunk in chunks.into_iter().rev() {
+        // Verify every single one of the 1,024 chunks has a distinct payload.
+        let mut seen = alloc::collections::BTreeSet::new();
+        for c in &chunks {
+            assert!(seen.insert(c.payload), "duplicate synthetic chunk payload");
+        }
+        assert_eq!(seen.len(), 1_024);
+
+        // Reverse-order reassembly.
+        let mut r = Cse4MbReassembler::try_new(42).unwrap();
+        for chunk in chunks.iter().copied().rev() {
             r.push_chunk(chunk).unwrap();
         }
         assert!(r.is_complete());
-        let got = r.finalize().unwrap();
-        assert_eq!(got, orig);
+        assert_eq!(r.finalize().unwrap(), orig);
+
+        // Deterministic pseudo-random permutation reassembly (coprime stride).
+        let mut r2 = Cse4MbReassembler::try_new(42).unwrap();
+        for step in 0..CHUNKS_PER_CSE_4MB_UNIT {
+            let idx = (step * 397 + 17) % CHUNKS_PER_CSE_4MB_UNIT;
+            r2.push_chunk(chunks[idx]).unwrap();
+        }
+        assert!(r2.is_complete());
+        assert_eq!(r2.finalize().unwrap(), orig);
     }
 
     #[test]
