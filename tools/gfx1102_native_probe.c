@@ -30,17 +30,50 @@ static int validate_launch_count(uint64_t count, int max_grid_x) {
     } \
 } while (0)
 
+static int dispatch_mix64(hipFunction_t fn, uint64_t *da, uint64_t *db, uint64_t rot, uint64_t count, int max_grid_x, uint64_t *launches) {
+    if (!validate_launch_count(count, max_grid_x)) {
+        return -1;
+    }
+    if (count == 0) {
+        return 0; // explicit host no-op; does NOT increment *launches
+    }
+    struct {
+        uint64_t a;
+        uint64_t b;
+        uint64_t rot;
+        uint64_t count;
+    } args = { (uint64_t)da, (uint64_t)db, rot, count };
+    size_t arg_size = sizeof(args);
+    void *cfg[] = { HIP_LAUNCH_PARAM_BUFFER_POINTER, &args, HIP_LAUNCH_PARAM_BUFFER_SIZE, &arg_size, HIP_LAUNCH_PARAM_END };
+    unsigned int grid_x = (unsigned int)((count + 31) / 32);
+    hipError_t e = hipModuleLaunchKernel(fn, grid_x, 1, 1, 32, 1, 1, 0, 0, NULL, cfg);
+    if (e != hipSuccess) {
+        fprintf(stderr, "HIP_LAUNCH_ERROR: %s (%d)\n", hipGetErrorString(e), (int)e);
+        return 1;
+    }
+    if (launches) (*launches)++;
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *co_path = (argc > 1) ? argv[1] : ".scratch/order051/cosm_tf_mix64_lane_gfx1102.co";
+    const char *sym_name = (argc > 2) ? argv[2] : "cosm_tf_mix64_lane_gfx1102";
+    int dev_id = 0;
     int rc = 0;
     hipModule_t mod = NULL;
     hipFunction_t fn = NULL;
     uint64_t *ha = NULL, *hb = NULL, *ra = NULL, *rb = NULL;
     uint64_t *da_alloc = NULL, *db_alloc = NULL;
 
+    HIP_CHECK(hipSetDevice(dev_id));
     hipDeviceProp_t prop;
-    HIP_CHECK(hipGetDeviceProperties(&prop, 0));
-    printf("DEVICE: %s (gcnArchName=%s, maxGridSizeX=%d)\n", prop.name, prop.gcnArchName, prop.maxGridSize[0]);
+    HIP_CHECK(hipGetDeviceProperties(&prop, dev_id));
+    if (strncmp(prop.gcnArchName, "gfx1102", 7) != 0) {
+        fprintf(stderr, "UNEXPECTED_DEVICE_ISA: expected=gfx1102 actual=%s\n", prop.gcnArchName);
+        return 4;
+    }
+    printf("DEVICE: %s (id=%d, gcnArchName=%s, maxGridSizeX=%d, kernel=%s)\n",
+           prop.name, dev_id, prop.gcnArchName, prop.maxGridSize[0], sym_name);
 
     // Verify host launch boundary rejects invalid >32-bit counts.
     if (validate_launch_count(0x100000000ULL, prop.maxGridSize[0]) != 0) {
@@ -50,7 +83,7 @@ int main(int argc, char **argv) {
     printf("HOST_INVALID_COUNT_REJECTION: PASS (count=0x100000000 rejected)\n");
 
     HIP_CHECK(hipModuleLoad(&mod, co_path));
-    HIP_CHECK(hipModuleGetFunction(&fn, mod, "cosm_tf_mix64_lane_gfx1102"));
+    HIP_CHECK(hipModuleGetFunction(&fn, mod, sym_name));
 
     const uint64_t counts[] = {1, 31, 32, 33, 63, 64, 65, 257, 4096};
     const size_t num_counts = sizeof(counts) / sizeof(counts[0]);
@@ -71,13 +104,18 @@ int main(int argc, char **argv) {
     HIP_CHECK(hipMalloc((void **)&da_alloc, alloc_words * sizeof(uint64_t)));
     HIP_CHECK(hipMalloc((void **)&db_alloc, alloc_words * sizeof(uint64_t)));
 
-    // Zero-count is explicitly handled as a host no-op (not counted as GPU execution).
-    printf("ZERO_COUNT_HOST_NOOP: VERIFIED (skipped kernel launch)\n");
-
     uint64_t *da = da_alloc + guard_words;
     uint64_t *db = db_alloc + guard_words;
     uint64_t total_checks = 0;
     uint64_t total_launches = 0;
+
+    // Exercise actual zero-count host execution path and verify zero GPU launches.
+    if (dispatch_mix64(fn, da, db, 19, 0, prop.maxGridSize[0], &total_launches) != 0 || total_launches != 0) {
+        fprintf(stderr, "ZERO_COUNT_PATH_FAILED\n");
+        rc = 1;
+        goto cleanup;
+    }
+    printf("ZERO_COUNT_HOST_NOOP: VERIFIED (launches=%lu)\n", total_launches);
 
     for (size_t ci = 0; ci < num_counts; ci++) {
         uint64_t count = counts[ci];
@@ -111,20 +149,13 @@ int main(int argc, char **argv) {
             HIP_CHECK(hipMemcpy(da_alloc, ha, span_bytes, hipMemcpyHostToDevice));
             HIP_CHECK(hipMemcpy(db_alloc, hb, span_bytes, hipMemcpyHostToDevice));
 
-            struct {
-                uint64_t a;
-                uint64_t b;
-                uint64_t rot;
-                uint64_t count;
-            } args = { (uint64_t)da, (uint64_t)db, rot, count };
-            size_t arg_size = sizeof(args);
-            void *cfg[] = { HIP_LAUNCH_PARAM_BUFFER_POINTER, &args, HIP_LAUNCH_PARAM_BUFFER_SIZE, &arg_size, HIP_LAUNCH_PARAM_END };
-            unsigned int grid_x = (unsigned int)((count + 31) / 32);
-            HIP_CHECK(hipModuleLaunchKernel(fn, grid_x, 1, 1, 32, 1, 1, 0, 0, NULL, cfg));
+            if (dispatch_mix64(fn, da, db, rot, count, prop.maxGridSize[0], &total_launches) != 0) {
+                rc = 1;
+                goto cleanup;
+            }
             HIP_CHECK(hipDeviceSynchronize());
             HIP_CHECK(hipMemcpy(ha, da_alloc, span_bytes, hipMemcpyDeviceToHost));
             HIP_CHECK(hipMemcpy(hb, db_alloc, span_bytes, hipMemcpyDeviceToHost));
-            total_launches++;
 
             // Verify guard sentinels untouched (no OOB writes).
             for (uint64_t g = 0; g < guard_words; g++) {
@@ -153,9 +184,27 @@ int main(int argc, char **argv) {
            guard_words, total_launches, total_checks);
 
 cleanup:
-    if (da_alloc) hipFree(da_alloc);
-    if (db_alloc) hipFree(db_alloc);
-    if (mod) hipModuleUnload(mod);
+    if (da_alloc) {
+        hipError_t _fe = hipFree(da_alloc);
+        if (_fe != hipSuccess) {
+            fprintf(stderr, "CLEANUP_ERROR hipFree(da): %s (%d)\n", hipGetErrorString(_fe), (int)_fe);
+            if (rc == 0) rc = 5;
+        }
+    }
+    if (db_alloc) {
+        hipError_t _fe = hipFree(db_alloc);
+        if (_fe != hipSuccess) {
+            fprintf(stderr, "CLEANUP_ERROR hipFree(db): %s (%d)\n", hipGetErrorString(_fe), (int)_fe);
+            if (rc == 0) rc = 5;
+        }
+    }
+    if (mod) {
+        hipError_t _ue = hipModuleUnload(mod);
+        if (_ue != hipSuccess) {
+            fprintf(stderr, "CLEANUP_ERROR hipModuleUnload: %s (%d)\n", hipGetErrorString(_ue), (int)_ue);
+            if (rc == 0) rc = 5;
+        }
+    }
     free(ha); free(hb); free(ra); free(rb);
     return rc;
 }

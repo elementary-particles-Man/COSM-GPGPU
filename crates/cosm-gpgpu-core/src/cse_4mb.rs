@@ -84,6 +84,7 @@ impl Cse4MbReassembler {
         })
     }
 
+    #[cfg(test)]
     pub fn new(unit_id: u64) -> Self {
         Self::try_new(unit_id).expect("CSE-4MB reassembly buffer allocation failed")
     }
