@@ -4,7 +4,7 @@ members = ["crates/cosm-gpgpu-core", "crates/cosm-gpgpu-vulkan"]
 
 [workspace.package]
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "LicenseRef-MITNC-1.0"
 version = "0.1.0"
 
 [workspace.dependencies]

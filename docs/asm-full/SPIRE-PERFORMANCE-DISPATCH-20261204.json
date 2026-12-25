@@ -151,7 +151,7 @@
         "P0-03:G01 only for physical GPU smoke"
       ],
       "paths": [
-        "appendix/cosm-cse-mail",
+        "appendix/cosm-cse-guard",
         "CSE+TRUE pinned historical GPU assets"
       ],
       "units": [
