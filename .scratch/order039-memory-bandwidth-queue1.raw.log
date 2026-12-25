@@ -1,9 +1,0 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
-     Running tests/order039_memory_bandwidth.rs (target/debug/deps/order039_memory_bandwidth-2743eb44824a1f20)
-
-running 1 test
-ORDER039_MEMORY_BW,size_bytes=33554432,repetitions=4,queue_family_index=1,queue_flags=COMPUTE | TRANSFER | SPARSE_BINDING,dedicated_transfer_queue_available=false,timestamp_valid_bits=64,timestamp_period_ns=10.000,h2d_gpu_ns=18920760,d2d_gpu_ns=815480,d2h_gpu_ns=10383520,host_e2e_ns=30595911,effective_h2d_bytes_s=7093675306.912,effective_d2d_bytes_s=164587393927.503,effective_d2h_bytes_s=12926033560.873,pcie_current_link_speed=16.0 GT/s PCIe,pcie_current_link_width=8,pcie_max_link_speed=16.0 GT/s PCIe,pcie_max_link_width=8,reported_vram_counters=UNKNOWN,raw_pcie_transfer_counters=UNKNOWN,status=MEASURED_EFFECTIVE_COPY_RATE
-test order039_physical_memory_bandwidth ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
-

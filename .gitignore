@@ -1,2 +1,6 @@
 /target/
+target/
+.scratch/
+__pycache__/
+*.pyc
 *.swp

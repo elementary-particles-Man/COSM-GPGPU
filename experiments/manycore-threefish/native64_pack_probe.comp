@@ -1,0 +1,12 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x=1,local_size_y=1,local_size_z=1) in;
+layout(set=0,binding=0,std430) buffer Data { uint w[]; } data;
+void main(){
+    uint64_t a=packUint2x32(uvec2(0x11223344u,0x55667788u));
+    uvec2 p=unpackUint2x32(a);
+    data.w[0]=p.x; data.w[1]=p.y;
+    uint64_t b=uint64_t(0x5566778811223344ul);
+    p=unpackUint2x32(b);
+    data.w[2]=p.x; data.w[3]=p.y;
+}
